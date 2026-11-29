@@ -423,16 +423,35 @@ public sealed class LocalizationService
         if (string.Equals(_locale, "en", StringComparison.OrdinalIgnoreCase))
             return;
 
-        if (!_groupOverrides.TryGetValue(group.Id, out var loc))
-            return;
+        _groupOverrides.TryGetValue(group.Id, out var loc);
 
-        var guardPass = string.IsNullOrEmpty(loc.EnglishName)
-            || string.IsNullOrEmpty(group.Name)
-            || string.Equals(loc.EnglishName, group.Name, StringComparison.OrdinalIgnoreCase);
+        var guardPass = loc is not null
+            && (string.IsNullOrEmpty(loc.EnglishName)
+                || string.IsNullOrEmpty(group.Name)
+                || string.Equals(loc.EnglishName, group.Name, StringComparison.OrdinalIgnoreCase));
 
         if (!guardPass)
-            return;
+        {
+            // grblHAL group ids have shifted between firmware releases (for
+            // example Stepper 35→36, MPG 42→43, Axis 42→44). When the id's
+            // translation was authored for a different group, fall back to the
+            // canonical English name so older controllers stay localized.
+            if (!string.IsNullOrEmpty(group.Name))
+            {
+                loc = _groupOverrides.Values.FirstOrDefault(o =>
+                    !string.IsNullOrEmpty(o.EnglishName)
+                    && string.Equals(o.EnglishName, group.Name, StringComparison.OrdinalIgnoreCase));
+                if (loc is null)
+                    return;
+            }
+            else
+            {
+                return;
+            }
+        }
 
+        if (loc is null)
+            return;
         if (!string.IsNullOrEmpty(loc.Name))
             group.Name = loc.Name;
     }

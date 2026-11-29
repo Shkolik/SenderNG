@@ -87,17 +87,17 @@ public class GrblSettingsLoaderTests
         // unknown $999 lands in the synthetic Ungrouped node. Empty groups (e.g.
         // Coolant, Spindle, Homing) are dropped.
         var ids = snapshot.TopGroups.Select(static g => g.Id).ToList();
-        Assert.Equal([-1, 1, 35, 42], ids);
+        Assert.Equal([-1, 1, 36, 44], ids);
 
-        var stepper = snapshot.TopGroups.Single(g => g.Id == 35);
+        var stepper = snapshot.TopGroups.Single(g => g.Id == 36);
         Assert.Equal([0], stepper.Settings.Select(static s => s.Id));
 
         var general = snapshot.TopGroups.Single(g => g.Id == 1);
         Assert.Equal([10], general.Settings.Select(static s => s.Id));
 
-        var axis = snapshot.TopGroups.Single(g => g.Id == 42);
+        var axis = snapshot.TopGroups.Single(g => g.Id == 44);
         var xAxis = Assert.Single(axis.Children);
-        Assert.Equal(43, xAxis.Id);
+        Assert.Equal(45, xAxis.Id);
         Assert.Equal([100, 130], xAxis.Settings.Select(static s => s.Id));
 
         var ungrouped = snapshot.TopGroups.Single(g => g.Id == -1);
@@ -123,10 +123,31 @@ public class GrblSettingsLoaderTests
         Assert.False(snapshot.MetadataFromController);
         Assert.DoesNotContain(snapshot.TopGroups, static g => g.Name == "Ungrouped");
 
-        var stepper = snapshot.TopGroups.Single(g => g.Id == 35);
+        var stepper = snapshot.TopGroups.Single(g => g.Id == 36);
         Assert.Contains(snapshot.Settings.Single(s => s.Id == 0), stepper.Settings);
-        var xAxis = snapshot.TopGroups.Single(g => g.Id == 42).Children.Single(g => g.Id == 43);
+        var xAxis = snapshot.TopGroups.Single(g => g.Id == 44).Children.Single(g => g.Id == 45);
         Assert.Contains(snapshot.Settings.Single(s => s.Id == 100), xAxis.Settings);
+    }
+
+    [Fact]
+    public async Task Fifth_axis_settings_land_in_the_localized_B_axis_group()
+    {
+        // Classic 5-axis controller: $EG/$ES unsupported, values only. The
+        // catalog must carry B-axis group 49 and $104/$114/$124/$134, otherwise
+        // they land in "Ungrouped" as bare $104 keys.
+        var provider = new StubProvider
+        {
+            ValueLines = ["$104=8.889", "$114=1440.000"],
+            GroupLines = ["error:2"],
+            DetailLines = ["error:2"],
+        };
+
+        var snapshot = await new GrblSettingsLoader(provider, Loc).LoadAsync();
+
+        var axis = snapshot.TopGroups.Single(g => g.Id == 44);
+        var bAxis = axis.Children.Single(g => g.Id == 49);
+        Assert.Equal("B-axis", bAxis.Name);
+        Assert.Equal([104, 114], bAxis.Settings.Select(static s => s.Id));
     }
 
     [Fact]
@@ -248,9 +269,9 @@ public class GrblSettingsLoaderTests
         Assert.Equal("Spindle closed loop", closedLoop.Name);
         Assert.Equal([80], closedLoop.Settings.Select(static s => s.Id));
 
-        // $1 has no $ES line, so it falls back to the catalog's group 35 — which does
+        // $1 has no $ES line, so it falls back to the catalog's group 36 — which does
         // not exist on this board's tree. It must not fabricate a second "Stepper".
-        Assert.DoesNotContain(snapshot.TopGroups, static g => g.Id == 35);
+        Assert.DoesNotContain(snapshot.TopGroups, static g => g.Id == 36);
         Assert.Contains(snapshot.Settings.Single(s => s.Id == 1),
             snapshot.TopGroups.Single(g => g.Name == "Ungrouped").Settings);
     }
@@ -293,7 +314,7 @@ public class GrblSettingsLoaderTests
         var snapshot = await new GrblSettingsLoader(provider, Loc).LoadAsync();
 
         // Only Stepper and Axis (with X-axis) survive; ids are sorted within groups.
-        var xAxis = snapshot.TopGroups.Single(g => g.Id == 42).Children.Single();
+        var xAxis = snapshot.TopGroups.Single(g => g.Id == 44).Children.Single();
         Assert.Equal([100, 130], xAxis.Settings.Select(static s => s.Id));
         Assert.DoesNotContain(snapshot.TopGroups, static g => g.Id is 5 or 6 or 11); // Coolant/Spindle/Homing
     }
@@ -308,34 +329,34 @@ public class GrblSettingsLoaderTests
     public async Task Wire_group_names_are_localized_through_the_guard()
     {
         var loc = Localized("""
-            { "grblSettingGroups": { "35": { "name": "Moteurs pas à pas", "en": "Stepper" } } }
+            { "grblSettingGroups": { "36": { "name": "Moteurs pas à pas", "en": "Stepper" } } }
             """);
         var provider = new StubProvider
         {
             ValueLines = ["$0=10"], // classic value-only reply; groups come from $EG lines
-            GroupLines = ["[SETTINGGROUP:0|0|Root]", "[SETTINGGROUP:35|0|Stepper]"],
+            GroupLines = ["[SETTINGGROUP:0|0|Root]", "[SETTINGGROUP:36|0|Stepper]"],
         };
 
         var snapshot = await new GrblSettingsLoader(provider, loc).LoadAsync();
 
-        Assert.Equal("Moteurs pas à pas", snapshot.TopGroups.Single(g => g.Id == 35).Name);
+        Assert.Equal("Moteurs pas à pas", snapshot.TopGroups.Single(g => g.Id == 36).Name);
     }
 
     [Fact]
     public async Task Wire_group_names_that_fail_the_guard_are_kept()
     {
         var loc = Localized("""
-            { "grblSettingGroups": { "35": { "name": "Moteurs pas à pas", "en": "Stepper" } } }
+            { "grblSettingGroups": { "36": { "name": "Moteurs pas à pas", "en": "Stepper" } } }
             """);
         var provider = new StubProvider
         {
             ValueLines = ["$0=10"],
-            GroupLines = ["[SETTINGGROUP:0|0|Root]", "[SETTINGGROUP:35|0|Something else]"],
+            GroupLines = ["[SETTINGGROUP:0|0|Root]", "[SETTINGGROUP:36|0|Something else]"],
         };
 
         var snapshot = await new GrblSettingsLoader(provider, loc).LoadAsync();
 
-        Assert.Equal("Something else", snapshot.TopGroups.Single(g => g.Id == 35).Name);
+        Assert.Equal("Something else", snapshot.TopGroups.Single(g => g.Id == 36).Name);
     }
 
     [Fact]

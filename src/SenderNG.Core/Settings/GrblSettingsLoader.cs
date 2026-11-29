@@ -156,7 +156,8 @@ public sealed class GrblSettingsLoader
         // grblHAL versions, so name them from the catalog rather than dumping the
         // settings into "Ungrouped". Fill only controller-referenced ids: a setting
         // built from the catalog carries a catalog group id that need not exist on
-        // this board (the 1.1f tree uses Stepper=27/Axis=29, the catalog 35/42).
+        // this board (the current 1.1f tree uses Stepper=36/MPG=43/Axis=44, the
+        // catalog uses the same ids).
         if (groupsFromController)
         {
             var present = groups.Select(static g => g.Id).ToHashSet();

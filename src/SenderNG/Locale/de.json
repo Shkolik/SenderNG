@@ -688,27 +688,106 @@
     "errorHint.79": "Eine kritische Alarmierung (harte/weiche Anschläge, Not-Stop oder Motorfehler) ist aktiv — Ursache beseitigen, dann zurücksetzen und erneut entsperren."
   },
   "grblSettingGroups": {
-    "0": { "name": "Wurzel", "en": "Root" },
-    "1": { "name": "Allgemein", "en": "General" },
-    "2": { "name": "Steuersignale", "en": "Control signals" },
-    "3": { "name": "Endschalter", "en": "Limits" },
-    "4": { "name": "Dualachse", "en": "Dual axis" },
-    "5": { "name": "Kühlmittel", "en": "Coolant" },
-    "6": { "name": "Spindel", "en": "Spindle" },
-    "7": { "name": "Spindelsynchronisation", "en": "Spindle sync" },
-    "8": { "name": "Spindel-Regelkreis", "en": "Spindle closed loop" },
-    "9": { "name": "Werkzeugwechsel", "en": "Tool change" },
-    "11": { "name": "Referenzfahrt", "en": "Homing" },
-    "12": { "name": "Tasten", "en": "Probing" },
-    "13": { "name": "Parken/Sicherheitstür", "en": "Parking/Safety door" },
-    "14": { "name": "Joggen", "en": "Jogging" },
-    "18": { "name": "Hilfsports", "en": "Aux ports" },
-    "35": { "name": "Schrittmotoren", "en": "Stepper" },
-    "42": { "name": "Achse", "en": "Axis" },
-    "43": { "name": "X-Achse", "en": "X-axis" },
-    "44": { "name": "Y-Achse", "en": "Y-axis" },
-    "45": { "name": "Z-Achse", "en": "Z-axis" },
-    "46": { "name": "A-Achse", "en": "A-axis" }
+    "0": {
+      "name": "Wurzel",
+      "en": "Root"
+    },
+    "1": {
+      "name": "Allgemein",
+      "en": "General"
+    },
+    "2": {
+      "name": "Steuersignale",
+      "en": "Control signals"
+    },
+    "3": {
+      "name": "Grenzen",
+      "en": "Limits"
+    },
+    "4": {
+      "name": "Dualachse",
+      "en": "Dual axis"
+    },
+    "5": {
+      "name": "Kühlmittel",
+      "en": "Coolant"
+    },
+    "6": {
+      "name": "Spindel",
+      "en": "Spindle"
+    },
+    "7": {
+      "name": "Spindelsynchronisation",
+      "en": "Spindle sync"
+    },
+    "8": {
+      "name": "Spindel-Regelkreis",
+      "en": "Spindle closed loop"
+    },
+    "9": {
+      "name": "Werkzeugwechsel",
+      "en": "Tool change"
+    },
+    "10": {
+      "name": "Manuelle Steuerung",
+      "en": "Manual control"
+    },
+    "11": {
+      "name": "Referenzieren",
+      "en": "Homing"
+    },
+    "12": {
+      "name": "Antasten",
+      "en": "Probing"
+    },
+    "13": {
+      "name": "Parken/Schutztür",
+      "en": "Parking/Safety door"
+    },
+    "14": {
+      "name": "Joggen",
+      "en": "Jogging"
+    },
+    "15": {
+      "name": "Netzwerk",
+      "en": "Networking"
+    },
+    "19": {
+      "name": "Hilfsports",
+      "en": "Aux ports"
+    },
+    "36": {
+      "name": "Schrittmotoren",
+      "en": "Stepper"
+    },
+    "43": {
+      "name": "MPG/Handrad",
+      "en": "MPG/Pendant"
+    },
+    "44": {
+      "name": "Achse",
+      "en": "Axis"
+    },
+    "45": {
+      "name": "X-Achse",
+      "en": "X-axis"
+    },
+    "46": {
+      "name": "Y-Achse",
+      "en": "Y-axis"
+    },
+    "47": {
+      "name": "Z-Achse",
+      "en": "Z-axis"
+    },
+    "48": {
+      "name": "A-Achse",
+      "en": "A-axis"
+    },
+    "49": {
+      "name": "B-Achse",
+      "en": "B-axis"
+    }
   },
   "grblSettings": {
     "0": {
@@ -1186,6 +1265,96 @@
       "name": "Drehachsenoptionen",
       "en": "Rotary options",
       "description": "`Fix feedrate` ändert die Vorschubgeschwindigkeit in den inversen Zeitmodus für kombinierte Winkel- und Linearbewegungen.\n`Revert metric conversion` stellt die Umrechnung der Vorschubgeschwindigkeit von imperial auf metrisch für Winkelbewegungen wieder her."
+    },
+    "70": {
+      "name": "Netzwerkdienste",
+      "en": "Network Services",
+      "description": "Zu aktivierende Netzwerkdienste. Verfügbarkeit siehe Treiberdokumentation.\n\nHINWEIS: Nach dem Ändern ist ein vollständiger Neustart des Controllers erforderlich."
+    },
+    "290": {
+      "name": "X-Achsen-Endschalter-Rückzug",
+      "en": "X-axis homing switch pull-off distance",
+      "description": "Maximaler Achsweg ab dem Endschalter. Bestimmt den gültigen Maschinenraum für Soft-Limits und Referenzier-Suchwege."
+    },
+    "291": {
+      "name": "Y-Achsen-Endschalter-Rückzug",
+      "en": "Y-axis homing switch pull-off distance",
+      "description": "Maximaler Achsweg ab dem Endschalter. Bestimmt den gültigen Maschinenraum für Soft-Limits und Referenzier-Suchwege."
+    },
+    "292": {
+      "name": "Z-Achsen-Endschalter-Rückzug",
+      "en": "Z-axis homing switch pull-off distance",
+      "description": "Maximaler Achsweg ab dem Endschalter. Bestimmt den gültigen Maschinenraum für Soft-Limits und Referenzier-Suchwege."
+    },
+    "293": {
+      "name": "A-Achsen-Endschalter-Rückzug",
+      "en": "A-axis homing switch pull-off distance",
+      "description": "Maximaler Achsweg ab dem Endschalter. Bestimmt den gültigen Maschinenraum für Soft-Limits und Referenzier-Suchwege."
+    },
+    "300": {
+      "name": "Hostname",
+      "en": "Hostname",
+      "description": "Netzwerk-Hostname.\n\nHINWEIS: Nach dem Ändern ist ein vollständiger Neustart des Controllers erforderlich."
+    },
+    "301": {
+      "name": "IP-Modus",
+      "en": "IP Mode",
+      "description": "IP-Modus.\n\nHINWEIS: Nach dem Ändern ist ein vollständiger Neustart des Controllers erforderlich."
+    },
+    "302": {
+      "name": "IP-Adresse",
+      "en": "IP Address",
+      "description": "Statische IP-Adresse.\n\nHINWEIS: Nach dem Ändern ist ein vollständiger Neustart des Controllers erforderlich."
+    },
+    "303": {
+      "name": "Gateway",
+      "en": "Gateway",
+      "description": "Statische Gateway-Adresse.\n\nHINWEIS: Nach dem Ändern ist ein vollständiger Neustart des Controllers erforderlich."
+    },
+    "304": {
+      "name": "Netzmaske",
+      "en": "Netmask",
+      "description": "Statische Netzmaske.\n\nHINWEIS: Nach dem Ändern ist ein vollständiger Neustart des Controllers erforderlich."
+    },
+    "305": {
+      "name": "Telnet-Port",
+      "en": "Telnet port",
+      "description": "Nummer des (rohen) Telnet-Ports für eingehende Verbindungen.\n\nHINWEIS: Nach dem Ändern ist ein vollständiger Neustart des Controllers erforderlich."
+    },
+    "307": {
+      "name": "WebSocket-Port",
+      "en": "Websocket port",
+      "description": "Nummer des WebSocket-Ports für eingehende Verbindungen.\n\nHINWEIS: Die WebUI benötigt HTTP-Port + 1.\n\nHINWEIS: Nach dem Ändern ist ein vollständiger Neustart des Controllers erforderlich."
+    },
+    "372": {
+      "name": "I/O-Ausgänge invertieren",
+      "en": "Invert I/O Port outputs",
+      "description": "IOPort-Ausgang invertieren."
+    },
+    "703": {
+      "name": "MPG-Autoreport-Intervall",
+      "en": "MPG autoreport interval",
+      "description": "Intervall für den Echtzeitbericht an MPG/Handrad; 0 deaktiviert.\n\nHINWEIS: Nach dem Ändern ist ein vollständiger Neustart des Controllers erforderlich."
+    },
+    "104": {
+      "name": "Verfahrweg B-Achse",
+      "en": "B-axis travel resolution",
+      "description": "Verfahrweg in Schritten pro Millimeter."
+    },
+    "114": {
+      "name": "Maximale Geschwindigkeit B-Achse",
+      "en": "B-axis maximum rate",
+      "description": "Maximale Geschwindigkeit. Wird als G0-Eilgangsgeschwindigkeit verwendet."
+    },
+    "124": {
+      "name": "Beschleunigung B-Achse",
+      "en": "B-axis acceleration",
+      "description": "Beschleunigung. Wird bei der Bewegungsplanung verwendet, um Motordrehmoment nicht zu überschreiten und Schritte zu verlieren."
+    },
+    "134": {
+      "name": "Maximaler Verfahrweg B-Achse",
+      "en": "B-axis maximum travel",
+      "description": "Maximaler Achsweg ab dem Endschalter. Bestimmt den gültigen Maschinenraum für Soft-Limits und Referenzier-Suchwege."
     }
   }
 }

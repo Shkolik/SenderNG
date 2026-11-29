@@ -688,27 +688,106 @@
     "errorHint.79": "Une alarme critique (limite matérielle/logicielle, arrêt d'urgence ou défaut de moteur) est active — supprimez la cause, puis réinitialisez et déverrouillez à nouveau."
   },
   "grblSettingGroups": {
-    "0": { "name": "Racine", "en": "Root" },
-    "1": { "name": "Général", "en": "General" },
-    "2": { "name": "Signaux de commande", "en": "Control signals" },
-    "3": { "name": "Fins de course", "en": "Limits" },
-    "4": { "name": "Axe double", "en": "Dual axis" },
-    "5": { "name": "Refroidissement", "en": "Coolant" },
-    "6": { "name": "Broche", "en": "Spindle" },
-    "7": { "name": "Synchronisation de la broche", "en": "Spindle sync" },
-    "8": { "name": "Boucle fermée de la broche", "en": "Spindle closed loop" },
-    "9": { "name": "Changement d'outil", "en": "Tool change" },
-    "11": { "name": "Recherche d'origine", "en": "Homing" },
-    "12": { "name": "Sondage", "en": "Probing" },
-    "13": { "name": "Parkage/Porte de sécurité", "en": "Parking/Safety door" },
-    "14": { "name": "Déplacement manuel", "en": "Jogging" },
-    "18": { "name": "Ports auxiliaires", "en": "Aux ports" },
-    "35": { "name": "Moteurs pas à pas", "en": "Stepper" },
-    "42": { "name": "Axe", "en": "Axis" },
-    "43": { "name": "Axe X", "en": "X-axis" },
-    "44": { "name": "Axe Y", "en": "Y-axis" },
-    "45": { "name": "Axe Z", "en": "Z-axis" },
-    "46": { "name": "Axe A", "en": "A-axis" }
+    "0": {
+      "name": "Racine",
+      "en": "Root"
+    },
+    "1": {
+      "name": "Général",
+      "en": "General"
+    },
+    "2": {
+      "name": "Signaux de commande",
+      "en": "Control signals"
+    },
+    "3": {
+      "name": "Limites",
+      "en": "Limits"
+    },
+    "4": {
+      "name": "Axe double",
+      "en": "Dual axis"
+    },
+    "5": {
+      "name": "Arrosage",
+      "en": "Coolant"
+    },
+    "6": {
+      "name": "Broche",
+      "en": "Spindle"
+    },
+    "7": {
+      "name": "Synchronisation broche",
+      "en": "Spindle sync"
+    },
+    "8": {
+      "name": "Boucle fermée broche",
+      "en": "Spindle closed loop"
+    },
+    "9": {
+      "name": "Changement d'outil",
+      "en": "Tool change"
+    },
+    "10": {
+      "name": "Commande manuelle",
+      "en": "Manual control"
+    },
+    "11": {
+      "name": "Référencement",
+      "en": "Homing"
+    },
+    "12": {
+      "name": "Palpage",
+      "en": "Probing"
+    },
+    "13": {
+      "name": "Parcage/Porte de sécurité",
+      "en": "Parking/Safety door"
+    },
+    "14": {
+      "name": "Jog",
+      "en": "Jogging"
+    },
+    "15": {
+      "name": "Réseau",
+      "en": "Networking"
+    },
+    "19": {
+      "name": "Ports auxiliaires",
+      "en": "Aux ports"
+    },
+    "36": {
+      "name": "Moteurs pas à pas",
+      "en": "Stepper"
+    },
+    "43": {
+      "name": "MPG/Pupitre",
+      "en": "MPG/Pendant"
+    },
+    "44": {
+      "name": "Axe",
+      "en": "Axis"
+    },
+    "45": {
+      "name": "Axe X",
+      "en": "X-axis"
+    },
+    "46": {
+      "name": "Axe Y",
+      "en": "Y-axis"
+    },
+    "47": {
+      "name": "Axe Z",
+      "en": "Z-axis"
+    },
+    "48": {
+      "name": "Axe A",
+      "en": "A-axis"
+    },
+    "49": {
+      "name": "Axe B",
+      "en": "B-axis"
+    }
   },
   "grblSettings": {
     "0": {
@@ -1186,6 +1265,96 @@
       "name": "Options rotatives",
       "en": "Rotary options",
       "description": "`Correction de la vitesse d'avance` passe la vitesse d'avance en mode temps inverse pour les mouvements angulaires et linéaires combinés.\n« Rétablir la conversion métrique » rétablit la conversion de la vitesse d'avance du système impérial vers le métrique pour les mouvements angulaires."
+    },
+    "70": {
+      "name": "Services réseau",
+      "en": "Network Services",
+      "description": "Services réseau à activer. Disponibilité selon le pilote.\n\nREMARQUE : un redémarrage complet du contrôleur est nécessaire après modification."
+    },
+    "290": {
+      "name": "Dégagement fin de course X",
+      "en": "X-axis homing switch pull-off distance",
+      "description": "Course maximale de l'axe depuis le fin de course. Détermine l'espace machine valide pour les limites logicielles et les distances de recherche de référencement."
+    },
+    "291": {
+      "name": "Dégagement fin de course Y",
+      "en": "Y-axis homing switch pull-off distance",
+      "description": "Course maximale de l'axe depuis le fin de course. Détermine l'espace machine valide pour les limites logicielles et les distances de recherche de référencement."
+    },
+    "292": {
+      "name": "Dégagement fin de course Z",
+      "en": "Z-axis homing switch pull-off distance",
+      "description": "Course maximale de l'axe depuis le fin de course. Détermine l'espace machine valide pour les limites logicielles et les distances de recherche de référencement."
+    },
+    "293": {
+      "name": "Dégagement fin de course A",
+      "en": "A-axis homing switch pull-off distance",
+      "description": "Course maximale de l'axe depuis le fin de course. Détermine l'espace machine valide pour les limites logicielles et les distances de recherche de référencement."
+    },
+    "300": {
+      "name": "Nom d'hôte",
+      "en": "Hostname",
+      "description": "Nom d'hôte réseau.\n\nREMARQUE : un redémarrage complet du contrôleur est nécessaire après modification."
+    },
+    "301": {
+      "name": "Mode IP",
+      "en": "IP Mode",
+      "description": "Mode IP.\n\nREMARQUE : un redémarrage complet du contrôleur est nécessaire après modification."
+    },
+    "302": {
+      "name": "Adresse IP",
+      "en": "IP Address",
+      "description": "Adresse IP statique.\n\nREMARQUE : un redémarrage complet du contrôleur est nécessaire après modification."
+    },
+    "303": {
+      "name": "Passerelle",
+      "en": "Gateway",
+      "description": "Adresse de passerelle statique.\n\nREMARQUE : un redémarrage complet du contrôleur est nécessaire après modification."
+    },
+    "304": {
+      "name": "Masque de sous-réseau",
+      "en": "Netmask",
+      "description": "Masque de sous-réseau statique.\n\nREMARQUE : un redémarrage complet du contrôleur est nécessaire après modification."
+    },
+    "305": {
+      "name": "Port Telnet",
+      "en": "Telnet port",
+      "description": "Numéro du port Telnet (brut) en écoute des connexions entrantes.\n\nREMARQUE : un redémarrage complet du contrôleur est nécessaire après modification."
+    },
+    "307": {
+      "name": "Port WebSocket",
+      "en": "Websocket port",
+      "description": "Numéro du port WebSocket en écoute des connexions entrantes.\n\nREMARQUE : la WebUI exige le port HTTP + 1.\n\nREMARQUE : un redémarrage complet du contrôleur est nécessaire après modification."
+    },
+    "372": {
+      "name": "Inverser les sorties E/S",
+      "en": "Invert I/O Port outputs",
+      "description": "Inverser la sortie IOPort."
+    },
+    "703": {
+      "name": "Intervalle d'auto-rapport MPG",
+      "en": "MPG autoreport interval",
+      "description": "Intervalle d'envoi du rapport temps réel au MPG/pupitre ; 0 désactive.\n\nREMARQUE : un redémarrage complet du contrôleur est nécessaire après modification."
+    },
+    "104": {
+      "name": "Résolution axe B",
+      "en": "B-axis travel resolution",
+      "description": "Résolution de déplacement en pas par millimètre."
+    },
+    "114": {
+      "name": "Vitesse maximale axe B",
+      "en": "B-axis maximum rate",
+      "description": "Vitesse maximale. Utilisée comme vitesse d'avance rapide G0."
+    },
+    "124": {
+      "name": "Accélération axe B",
+      "en": "B-axis acceleration",
+      "description": "Accélération. Utilisée pour la planification du mouvement afin de ne pas dépasser le couple moteur et perdre des pas."
+    },
+    "134": {
+      "name": "Course maximale axe B",
+      "en": "B-axis maximum travel",
+      "description": "Course maximale de l'axe depuis le fin de course. Détermine l'espace machine valide pour les limites logicielles et les distances de recherche de référencement."
     }
   }
 }

@@ -162,11 +162,14 @@ public class LocalizationServiceTests
         var service = TestLocalization.Locale;
 
         Assert.Equal("en", service.Locale);
-        Assert.Equal(96, service.Settings.Count);
-        Assert.Equal(21, service.Groups.Count);
+        Assert.Equal(114, service.Settings.Count);
+        Assert.Equal(25, service.Groups.Count);
         // Root group + General + axis groups are all present.
         Assert.Contains(service.Groups.Values, g => g.Id == 0 && g.Name == "Root");
-        Assert.Contains(service.Groups.Values, g => g.Id == 43 && g.ParentId == 42 && g.Name == "X-axis");
+        Assert.Contains(service.Groups.Values, g => g.Id == 43 && g.ParentId == 0 && g.Name == "MPG/Pendant");
+        Assert.Contains(service.Groups.Values, g => g.Id == 44 && g.Name == "Axis");
+        Assert.Contains(service.Groups.Values, g => g.Id == 45 && g.ParentId == 44 && g.Name == "X-axis");
+        Assert.Contains(service.Groups.Values, g => g.Id == 49 && g.ParentId == 44 && g.Name == "B-axis");
         // Groups 4/7/8 are the standard grblHAL names for settings whose board
         // omits the group from $EG (grblHAL 1.1f does this for dual axis and the
         // spindle sync/closed-loop groups).
@@ -391,7 +394,7 @@ public class LocalizationServiceTests
         var s100 = service.Settings[100];
         Assert.Equal("X-axis travel resolution", s100.Name);
         Assert.Equal(GrblSettingType.Float, s100.Type);
-        Assert.Equal(43, s100.GroupId);
+        Assert.Equal(45, s100.GroupId);
 
         var s1 = service.Settings[1];
         Assert.Equal("Step idle delay", s1.Name);
@@ -458,7 +461,7 @@ public class DemoCatalogRoundTripTests
         var service = new DemoGrblService(new MachineProfile(), localization: TestLocalization.Locale);
         var lines = await service.GetSettingDetailLinesAsync();
 
-        Assert.Equal(96, lines.Count);
+        Assert.Equal(114, lines.Count);
         var parsed = lines.Select(GrblSettingsParser.ParseSettingLine).ToList();
         Assert.DoesNotContain(parsed, static s => s is null);
         Assert.Equal(0, parsed[0]!.Id);
@@ -472,11 +475,13 @@ public class DemoCatalogRoundTripTests
         var service = new DemoGrblService(new MachineProfile(), localization: TestLocalization.Locale);
         var lines = await service.GetSettingGroupLinesAsync();
 
-        Assert.Equal(21, lines.Count);
+        Assert.Equal(25, lines.Count);
         var parsed = lines.Select(GrblSettingsParser.ParseGroupLine).ToList();
         Assert.DoesNotContain(parsed, static g => g is null);
         Assert.Contains(parsed, static g => g!.Id == 0 && g.ParentId == 0 && g.Name == "Root");
-        Assert.Contains(parsed, static g => g!.Id == 43 && g.ParentId == 42 && g.Name == "X-axis");
+        Assert.Contains(parsed, static g => g!.Id == 43 && g.ParentId == 0 && g.Name == "MPG/Pendant");
+        Assert.Contains(parsed, static g => g!.Id == 45 && g.ParentId == 44 && g.Name == "X-axis");
+        Assert.Contains(parsed, static g => g!.Id == 49 && g.ParentId == 44 && g.Name == "B-axis");
     }
 
     [Fact]

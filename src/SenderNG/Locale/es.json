@@ -688,27 +688,106 @@
     "errorHint.79": "Hay una alarma crítica activa (límite duro o suave, parada de emergencia o fallo de motor): elimine la causa y luego restablezca y desbloquee de nuevo."
   },
   "grblSettingGroups": {
-    "0": { "name": "Raíz", "en": "Root" },
-    "1": { "name": "General", "en": "General" },
-    "2": { "name": "Señales de control", "en": "Control signals" },
-    "3": { "name": "Finales de carrera", "en": "Limits" },
-    "4": { "name": "Eje doble", "en": "Dual axis" },
-    "5": { "name": "Refrigerante", "en": "Coolant" },
-    "6": { "name": "Husillo", "en": "Spindle" },
-    "7": { "name": "Sincronización del husillo", "en": "Spindle sync" },
-    "8": { "name": "Lazo cerrado del husillo", "en": "Spindle closed loop" },
-    "9": { "name": "Cambio de herramienta", "en": "Tool change" },
-    "11": { "name": "Referenciado", "en": "Homing" },
-    "12": { "name": "Sondeo", "en": "Probing" },
-    "13": { "name": "Estacionamiento/Puerta de seguridad", "en": "Parking/Safety door" },
-    "14": { "name": "Desplazamiento manual", "en": "Jogging" },
-    "18": { "name": "Puertos auxiliares", "en": "Aux ports" },
-    "35": { "name": "Motores paso a paso", "en": "Stepper" },
-    "42": { "name": "Eje", "en": "Axis" },
-    "43": { "name": "Eje X", "en": "X-axis" },
-    "44": { "name": "Eje Y", "en": "Y-axis" },
-    "45": { "name": "Eje Z", "en": "Z-axis" },
-    "46": { "name": "Eje A", "en": "A-axis" }
+    "0": {
+      "name": "Raíz",
+      "en": "Root"
+    },
+    "1": {
+      "name": "General",
+      "en": "General"
+    },
+    "2": {
+      "name": "Señales de control",
+      "en": "Control signals"
+    },
+    "3": {
+      "name": "Límites",
+      "en": "Limits"
+    },
+    "4": {
+      "name": "Eje doble",
+      "en": "Dual axis"
+    },
+    "5": {
+      "name": "Refrigerante",
+      "en": "Coolant"
+    },
+    "6": {
+      "name": "Husillo",
+      "en": "Spindle"
+    },
+    "7": {
+      "name": "Sincronización del husillo",
+      "en": "Spindle sync"
+    },
+    "8": {
+      "name": "Lazo cerrado del husillo",
+      "en": "Spindle closed loop"
+    },
+    "9": {
+      "name": "Cambio de herramienta",
+      "en": "Tool change"
+    },
+    "10": {
+      "name": "Control manual",
+      "en": "Manual control"
+    },
+    "11": {
+      "name": "Referenciado",
+      "en": "Homing"
+    },
+    "12": {
+      "name": "Palpado",
+      "en": "Probing"
+    },
+    "13": {
+      "name": "Estacionamiento/Puerta de seguridad",
+      "en": "Parking/Safety door"
+    },
+    "14": {
+      "name": "Jog",
+      "en": "Jogging"
+    },
+    "15": {
+      "name": "Red",
+      "en": "Networking"
+    },
+    "19": {
+      "name": "Puertos auxiliares",
+      "en": "Aux ports"
+    },
+    "36": {
+      "name": "Motores paso a paso",
+      "en": "Stepper"
+    },
+    "43": {
+      "name": "MPG/Péndulo",
+      "en": "MPG/Pendant"
+    },
+    "44": {
+      "name": "Eje",
+      "en": "Axis"
+    },
+    "45": {
+      "name": "Eje X",
+      "en": "X-axis"
+    },
+    "46": {
+      "name": "Eje Y",
+      "en": "Y-axis"
+    },
+    "47": {
+      "name": "Eje Z",
+      "en": "Z-axis"
+    },
+    "48": {
+      "name": "Eje A",
+      "en": "A-axis"
+    },
+    "49": {
+      "name": "Eje B",
+      "en": "B-axis"
+    }
   },
   "grblSettings": {
     "0": {
@@ -1186,6 +1265,96 @@
       "name": "Opciones rotativas",
       "en": "Rotary options",
       "description": "`Fix feedrate` cambia la velocidad de avance al modo de tiempo inverso para los movimientos combinados angulares y lineales.\n`Revert metric conversion` revierte la conversión de la velocidad de avance de imperial a métrico para los movimientos angulares."
+    },
+    "70": {
+      "name": "Servicios de red",
+      "en": "Network Services",
+      "description": "Servicios de red a activar. La disponibilidad depende del firmware.\n\nNOTA: es necesario reiniciar completamente el controlador tras el cambio."
+    },
+    "290": {
+      "name": "Retroceso final de carrera X",
+      "en": "X-axis homing switch pull-off distance",
+      "description": "Recorrido máximo del eje desde el final de carrera. Determina el espacio válido para límites software y distancias de búsqueda de referenciado."
+    },
+    "291": {
+      "name": "Retroceso final de carrera Y",
+      "en": "Y-axis homing switch pull-off distance",
+      "description": "Recorrido máximo del eje desde el final de carrera. Determina el espacio válido para límites software y distancias de búsqueda de referenciado."
+    },
+    "292": {
+      "name": "Retroceso final de carrera Z",
+      "en": "Z-axis homing switch pull-off distance",
+      "description": "Recorrido máximo del eje desde el final de carrera. Determina el espacio válido para límites software y distancias de búsqueda de referenciado."
+    },
+    "293": {
+      "name": "Retroceso final de carrera A",
+      "en": "A-axis homing switch pull-off distance",
+      "description": "Recorrido máximo del eje desde el final de carrera. Determina el espacio válido para límites software y distancias de búsqueda de referenciado."
+    },
+    "300": {
+      "name": "Nombre de host",
+      "en": "Hostname",
+      "description": "Nombre de host de red.\n\nNOTA: es necesario reiniciar completamente el controlador tras el cambio."
+    },
+    "301": {
+      "name": "Modo IP",
+      "en": "IP Mode",
+      "description": "Modo IP.\n\nNOTA: es necesario reiniciar completamente el controlador tras el cambio."
+    },
+    "302": {
+      "name": "Dirección IP",
+      "en": "IP Address",
+      "description": "Dirección IP estática.\n\nNOTA: es necesario reiniciar completamente el controlador tras el cambio."
+    },
+    "303": {
+      "name": "Puerta de enlace",
+      "en": "Gateway",
+      "description": "Dirección de puerta de enlace estática.\n\nNOTA: es necesario reiniciar completamente el controlador tras el cambio."
+    },
+    "304": {
+      "name": "Máscara de subred",
+      "en": "Netmask",
+      "description": "Máscara de subred estática.\n\nNOTA: es necesario reiniciar completamente el controlador tras el cambio."
+    },
+    "305": {
+      "name": "Puerto Telnet",
+      "en": "Telnet port",
+      "description": "Número del puerto Telnet (sin formato) en escucha de conexiones entrantes.\n\nNOTA: es necesario reiniciar completamente el controlador tras el cambio."
+    },
+    "307": {
+      "name": "Puerto WebSocket",
+      "en": "Websocket port",
+      "description": "Número del puerto WebSocket en escucha de conexiones entrantes.\n\nNOTA: la WebUI requiere puerto HTTP + 1.\n\nNOTA: es necesario reiniciar completamente el controlador tras el cambio."
+    },
+    "372": {
+      "name": "Invertir salidas de E/S",
+      "en": "Invert I/O Port outputs",
+      "description": "Invertir la salida de IOPort."
+    },
+    "703": {
+      "name": "Intervalo de autoinforme MPG",
+      "en": "MPG autoreport interval",
+      "description": "Intervalo de envío del informe en tiempo real al MPG/péndulo; 0 lo desactiva.\n\nNOTA: es necesario reiniciar completamente el controlador tras el cambio."
+    },
+    "104": {
+      "name": "Resolución eje B",
+      "en": "B-axis travel resolution",
+      "description": "Resolución de desplazamiento en pasos por milímetro."
+    },
+    "114": {
+      "name": "Velocidad máxima eje B",
+      "en": "B-axis maximum rate",
+      "description": "Velocidad máxima. Se usa como velocidad de avance rápido G0."
+    },
+    "124": {
+      "name": "Aceleración eje B",
+      "en": "B-axis acceleration",
+      "description": "Aceleración. Se usa en la planificación del movimiento para no superar el par del motor y perder pasos."
+    },
+    "134": {
+      "name": "Recorrido máximo eje B",
+      "en": "B-axis maximum travel",
+      "description": "Recorrido máximo del eje desde el final de carrera. Determina el espacio válido para límites software y distancias de búsqueda de referenciado."
     }
   }
 }
