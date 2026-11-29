@@ -377,11 +377,13 @@ Explicitly deferred per `docs/ROADMAP.md`. Tick when deliberately started.
 - [ ] **Trinamic view** (`TrinamicView`).
 - [ ] **MPG** (manual pulse generator) support.
 - [-] **Errors & alarms dialogs** (`ErrorsAndAlarms`, `GrblAlarmList`,
-      `GrblErrorList`) — deferred: grbl errors/alarms are reported in place
-      (console decoration via `GrblErrorCodes.Decorate`, status bar message,
-      program-row error detail). A browseable alarm/error history dialog is a
-      nice-to-have, not a core gap; Help menu has About + Libraries tabs + a
-      Modules tab surfaced from `IPluginInfo` metadata.
+      `GrblErrorList`) — rejected as a browseable dialog: grbl errors are
+      already decorated in place (`GrblErrorCodes.Decorate`, status bar,
+      program-row detail) and alarms now decode inline too (2026-11-29:
+      `Alarm:NN` preserved, localized `app.msg.alarmN` descriptions in the
+      state tooltip, status bar and console). A separate static code list adds
+      little; Help menu has About + Libraries tabs + a Modules tab surfaced
+      from `IPluginInfo` metadata.
 - [~] **G-code transforms menu** (`GCodeRotate`, `ArcsToLines`, `GCodeCompress`,
       `GCodeWrap`) — File → Transform submenu. **Rotate / ArcsToLines /
       Compress LANDED (2026-09-04)** in Core (`GCodeTransformers`) behind the
