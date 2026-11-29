@@ -146,6 +146,7 @@ public class ConsoleViewModel : ViewModelBase
     private readonly ConsoleOptions _options;
     private readonly IDisposable _linesSubscription;
     private readonly LocalizationService? _localization;
+    private readonly IGrblService _grbl;
     private string? _lastStatusLine;
 
     public ObservableCollection<string> ConsoleLines { get; } = new();
@@ -163,6 +164,7 @@ public class ConsoleViewModel : ViewModelBase
         ArgumentNullException.ThrowIfNull(settings);
         _settings = settings;
         _localization = localization;
+        _grbl = grbl;
         _options = ConsoleSettingsStore.Load(settings.Global);
 
         ClearCommand = new DelegateCommand(_ => ConsoleLines.Clear());
@@ -265,7 +267,10 @@ public class ConsoleViewModel : ViewModelBase
         }
         else
         {
-            line = data; // meaningful replies: $I identity/options, [PRB:...], [VER:...], ...
+            // Alarm messages are asynchronous one-off lines; decode them like
+            // error replies so the console shows the code and its explanation.
+            line = _localization?.DecorateAlarm(data, _grbl.Capabilities.IsGrblHAL)
+                ?? GrblAlarmCodes.Decorate(data, _grbl.Capabilities.IsGrblHAL);
         }
 
         if (line is null)

@@ -1380,6 +1380,33 @@ public class MainViewModelStatusButtonsTests
         Assert.DoesNotContain(vm.SignalIndicators, s => s.Flag == CNC.Core.Signals.BlockDelete);
     }
 
+    [Fact]
+    public void Alarm_state_shows_the_code_and_human_description()
+    {
+        var settings = MakeSettings();
+        var subject = new System.Reactive.Subjects.BehaviorSubject<MachineState>(
+            new MachineState(3) { Status = "Idle" });
+        var vm = new MainViewModel(new AlarmGrbl(subject), settings, MakeProvider(settings));
+
+        subject.OnNext(new MachineState(3) { Status = "Alarm:12", AlarmCode = 12 });
+
+        Assert.Equal("ALARM:12", vm.MachineStateDisplay);
+        Assert.Contains("Limit switch engaged", vm.MachineStateTooltip);
+        Assert.Contains("ALARM:12", vm.Status);
+        Assert.Contains("Limit switch engaged", vm.Status);
+    }
+
+    private sealed class AlarmGrbl(BehaviorSubject<MachineState> state) : IGrblService
+    {
+        public bool IsConnected => true;
+        public IObservable<MachineState> State => state;
+        public ControllerCapabilities Capabilities => ControllerCapabilities.Full;
+        public Task ConnectAsync(string port) => Task.CompletedTask;
+        public void Disconnect() { }
+        public Task SendAsync(string line) => Task.CompletedTask;
+        public void SendRealtime(byte code) { }
+    }
+
     private sealed class BehaviorGrbl(BehaviorSubject<MachineState> state) : IGrblService
     {
         public bool IsConnected => true;

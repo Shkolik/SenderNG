@@ -47,6 +47,7 @@ public class ConsoleViewModelTests
         public bool IsConnected => true;
         public IObservable<MachineState> State => System.Reactive.Linq.Observable.Empty<MachineState>();
         public IObservable<string> ReceivedLines => Lines;
+        public ControllerCapabilities Capabilities => ControllerCapabilities.Full;
         public Task ConnectAsync(string port) => Task.CompletedTask;
         public void Disconnect() { }
         public Task SendAsync(string line) => Task.CompletedTask;
@@ -96,6 +97,17 @@ public class ConsoleViewModelTests
         grbl.Lines.OnNext("error:200");
 
         Assert.Contains("error:200", vm.ConsoleLines);
+    }
+
+    [Fact]
+    public void Raw_alarm_message_gets_its_explanation_appended()
+    {
+        var grbl = new LineGrbl();
+        var vm = new ConsoleViewModel(grbl, MakeSettings());
+
+        grbl.Lines.OnNext("ALARM:12");
+
+        Assert.Contains("ALARM:12 - Limit switch engaged. Clear before continuing.", vm.ConsoleLines);
     }
 
     [Fact]

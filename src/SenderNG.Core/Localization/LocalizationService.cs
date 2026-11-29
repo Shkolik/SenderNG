@@ -314,6 +314,39 @@ public sealed class LocalizationService
         return GrblErrorCodes.Describe(code);
     }
 
+    /// <summary>
+    /// Localized explanation for a grbl/grblHAL <c>ALARM:&lt;n&gt;</c> code. Resolves the
+    /// <c>app.msg.alarm{code}</c> string (locale → English → key); when absent falls
+    /// back to the built-in English dictionary, so unknown/legacy codes still get
+    /// the controller text. Legacy 10/11 differ and are not looked up in the
+    /// localized table (it carries the grblHAL meanings).
+    /// </summary>
+    public string? TAlarm(int code, bool grblHal = true)
+    {
+        if (grblHal)
+        {
+            var key = $"app.msg.alarm{code}";
+            var v = T(key);
+            if (!string.Equals(v, key, StringComparison.Ordinal))
+                return v;
+        }
+        return GrblAlarmCodes.Describe(code, grblHal);
+    }
+
+    /// <summary>
+    /// Render a raw <c>ALARM:&lt;n&gt;</c> line with its localized explanation
+    /// appended, mirroring <see cref="DecorateError"/>.
+    /// </summary>
+    public string DecorateAlarm(string line, bool grblHal = true)
+    {
+        var match = GrblAlarmCodes.AlarmReply.Match(line);
+        if (!match.Success || !int.TryParse(match.Groups[1].Value, out var code))
+            return line;
+
+        var description = TAlarm(code, grblHal);
+        return description is null ? line : $"{line} - {description}";
+    }
+
     /// <summary>Localized actionable hint for the status bar, or <c>null</c> when none.</summary>
     public string? TErrorHint(int code)
     {

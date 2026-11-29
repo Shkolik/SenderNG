@@ -118,6 +118,7 @@ public class MainViewModel : ViewModelBase, IDisposable
     private string _mdiInput = string.Empty;
     private int _mdiHistoryIndex;
     private string _machineState = "Idle";
+    private int? _alarmCode;
     private string? _currentFileName;
     private IBrush _stateBrush = new SolidColorBrush(Color.Parse("#ffe8a0"));
     private IBrush _stateForeground = Brushes.Black;
@@ -678,6 +679,9 @@ public class MainViewModel : ViewModelBase, IDisposable
     private string Resolve(string key, string fallback) =>
         _localization is null ? fallback : _localization.Resolve(key, fallback);
 
+    private string LocalizedFormat(string key, string fallback, params object?[] args) =>
+        string.Format(System.Globalization.CultureInfo.CurrentCulture, Resolve(key, fallback), args);
+
     public IGrblService Grbl
     {
         get => _grbl;
@@ -812,9 +816,63 @@ public class MainViewModel : ViewModelBase, IDisposable
         get => _machineState;
     }
 
-    /// <summary>State indicator text: machine state in all caps, or NOT CONNECTED.</summary>
-    public string MachineStateDisplay =>
-        IsConnected ? _machineState.ToUpperInvariant() : Resolve("app.state.notConnected", "NOT CONNECTED");
+    /// <summary>State indicator text: localized machine state (with the alarm/hold substate), or NOT CONNECTED.</summary>
+    public string MachineStateDisplay
+    {
+        get
+        {
+            if (!IsConnected)
+                return Resolve("app.state.notConnected", "NOT CONNECTED");
+
+            var text = _machineState;
+            var colon = text.IndexOf(':');
+            var state = colon >= 0 ? text[..colon] : text;
+            var suffix = colon >= 0 ? text[colon..] : string.Empty;
+            var key = state.ToLowerInvariant() switch
+            {
+                "idle" => "app.state.name.idle",
+                "run" => "app.state.name.run",
+                "hold" => "app.state.name.hold",
+                "alarm" => "app.state.name.alarm",
+                "home" => "app.state.name.home",
+                "jog" => "app.state.name.jog",
+                "door" => "app.state.name.door",
+                "check" => "app.state.name.check",
+                "sleep" => "app.state.name.sleep",
+                "tool" => "app.state.name.tool",
+                _ => "app.state.name.unknown",
+            };
+            var label = Resolve(key, state.ToUpperInvariant());
+
+            if (_alarmCode is > 0 && state.Equals("Alarm", StringComparison.OrdinalIgnoreCase)
+                && suffix.Length == 0)
+            {
+                suffix = $":{_alarmCode}";
+            }
+
+            return label + suffix;
+        }
+    }
+
+    /// <summary>Plain-language explanation shown when hovering the state label; null for normal states.</summary>
+    public string? MachineStateTooltip
+    {
+        get
+        {
+            if (!IsConnected)
+                return null;
+            if (_alarmCode is > 0)
+            {
+                return LocalizedFormat(
+                    "app.state.alarmTooltip", "ALARM:{0} — {1}",
+                    _alarmCode.Value, DescribeAlarm(_alarmCode.Value));
+            }
+            return _machineState.StartsWith("Alarm", StringComparison.OrdinalIgnoreCase)
+                ? Resolve("app.msg.alarmNoCode",
+                    "ALARM — controller needs attention; check the status, then unlock or home.")
+                : null;
+        }
+    }
 
     public IBrush StateBrush => IsConnected ? _stateBrush : DisconnectedBrush;
     public IBrush StateForeground => IsConnected ? _stateForeground : Brushes.Black;
@@ -1698,7 +1756,18 @@ public class MainViewModel : ViewModelBase, IDisposable
             OnPropertyChanged(nameof(DroHeader));
             OnPropertyChanged(nameof(Title));
             OnPropertyChanged(nameof(MachineStateDisplay));
+            OnPropertyChanged(nameof(MachineStateTooltip));
             OnPropertyChanged(nameof(Status));
+            // Re-render the alarm text in the new language without waiting for
+            // the next controller report.
+            if (_machineState.StartsWith("Alarm", StringComparison.OrdinalIgnoreCase))
+            {
+                Status = _alarmCode is > 0
+                    ? LocalizedFormat("app.msg.alarm", "ALARM:{0} — {1}",
+                        _alarmCode.Value, DescribeAlarm(_alarmCode.Value))
+                    : Resolve("app.msg.alarmNoCode",
+                        "ALARM — controller needs attention; check the status, then unlock or home.");
+            }
             OnPropertyChanged(nameof(RunTime));
             OnPropertyChanged(nameof(StatusBarJogStep));
             OnPropertyChanged(nameof(StatusBarBlocks));
@@ -1850,10 +1919,15 @@ public class MainViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(StatusBarBlocks));
     }
 
+    private string DescribeAlarm(int code) =>
+        _localization?.TAlarm(code, Grbl.Capabilities.IsGrblHAL)
+        ?? GrblAlarmCodes.Describe(code, Grbl.Capabilities.IsGrblHAL)
+        ?? Resolve("app.state.alarmUnknown", "Unknown alarm code.");
+
     private void ApplyState(MachineState state)
     {
         if (state is null) return;
-        ApplyMachineState(state.Status);
+        ApplyMachineState(state.Status, state.AlarmCode);
         UpdateSignals(state);
     }
 
@@ -1909,17 +1983,33 @@ public class MainViewModel : ViewModelBase, IDisposable
         _signalOptionalSignals = optionalSignals;
     }
 
-    private void ApplyMachineState(string status)
+    private void ApplyMachineState(string status, int? alarmCode = null)
     {
         // Re-entering Run from Hold/Door is a RESUME, not a new cycle: the
         // run-time clock continues from where it froze instead of restarting.
+        var wasAlarm = _machineState.StartsWith("Alarm", StringComparison.OrdinalIgnoreCase);
+        var previousAlarmCode = _alarmCode;
         var wasPaused = _machineState.StartsWith("Hold", StringComparison.OrdinalIgnoreCase) ||
                         _machineState.StartsWith("Door", StringComparison.OrdinalIgnoreCase);
         _machineState = string.IsNullOrWhiteSpace(status) ? "Idle" : status;
+        _alarmCode = alarmCode;
         _stateBrush = ResolveStateBrush(_machineState);
         _stateForeground = _machineState.Contains("alarm", StringComparison.OrdinalIgnoreCase)
             ? Brushes.White : Brushes.Black;
         OnPropertyChanged(nameof(MachineState));
+
+        // Surface the alarm once per alarm/code change, in the same "code — human
+        // text" shape errors use. Repeated status reports must not spam the bar.
+        if (_alarmCode is > 0 && (!wasAlarm || _alarmCode != previousAlarmCode))
+        {
+            Status = LocalizedFormat(
+                "app.msg.alarm", "ALARM:{0} — {1}", _alarmCode.Value, DescribeAlarm(_alarmCode.Value));
+        }
+        else if (_alarmCode is null && !wasAlarm && _machineState.StartsWith("Alarm", StringComparison.OrdinalIgnoreCase))
+        {
+            Status = Resolve("app.msg.alarmNoCode",
+                "ALARM — controller needs attention; check the status, then unlock or home.");
+        }
 
         // Status-bar run-time field: start the clock on the Run transition and
         // freeze it when the cycle leaves Run (Hold/Idle/Alarm). The periodic
@@ -1945,6 +2035,7 @@ public class MainViewModel : ViewModelBase, IDisposable
             OnPropertyChanged(nameof(RunTime));
         }
         OnPropertyChanged(nameof(MachineStateDisplay));
+        OnPropertyChanged(nameof(MachineStateTooltip));
         OnPropertyChanged(nameof(IsCheckMode));
         OnPropertyChanged(nameof(StateBrush));
         OnPropertyChanged(nameof(StateForeground));
