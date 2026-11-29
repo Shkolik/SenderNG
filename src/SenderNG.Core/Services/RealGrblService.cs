@@ -1171,6 +1171,19 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
                 continue;
             }
 
+            // The one-off ALARM:NN line carries the code; the following status
+            // reports are plain <Alarm|...>. Fold it into the state here, then
+            // don't feed it to a command waiter (it is asynchronous, not a reply).
+            if (StatusReportParser.TryParseAlarmMessage(line, out var alarmCode))
+            {
+                var alarmState = CloneOf(_subject.Value);
+                alarmState.Status = "Alarm";
+                alarmState.AlarmCode = alarmCode > 0 ? alarmCode : null;
+                alarmState.IsHomed = false;
+                _subject.OnNext(alarmState);
+                continue;
+            }
+
             // Fold bracket work-parameter reports ([G54:..], [TLO:..], [TLR:..],
             // tool table) into the live snapshot so the offsets editor and the
             // work-parameters widget update without a manual refresh. The line also
@@ -1215,6 +1228,7 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         var copy = new MachineState(src.NumAxes)
         {
             Status = src.Status,
+            AlarmCode = src.AlarmCode,
             Signals = src.Signals,
             OptionalSignals = src.OptionalSignals,
             Flood = src.Flood,

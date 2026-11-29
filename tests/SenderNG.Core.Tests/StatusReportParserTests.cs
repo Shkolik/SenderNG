@@ -49,6 +49,58 @@ public class StatusReportParserTests
     }
 
     [Fact]
+    public void Alarm_status_keeps_the_code_and_exposes_it()
+    {
+        var state = new MachineState(3) { IsHomed = true };
+        Assert.True(StatusReportParser.Parse("<Alarm:12|MPos:0,0,0>", state));
+
+        Assert.Equal("Alarm:12", state.Status);
+        Assert.Equal(12, state.AlarmCode!.Value);
+        Assert.False(state.IsHomed);
+    }
+
+    [Fact]
+    public void Alarm_without_a_code_leaves_the_code_unknown()
+    {
+        var state = new MachineState(3);
+        Assert.True(StatusReportParser.Parse("<Alarm|MPos:0,0,0>", state));
+
+        Assert.Null(state.AlarmCode);
+    }
+
+    [Fact]
+    public void Leaving_alarm_clears_the_previous_code()
+    {
+        var state = new MachineState(3);
+        Assert.True(StatusReportParser.Parse("<Alarm:12|MPos:0,0,0>", state));
+        Assert.True(StatusReportParser.Parse("<Idle|MPos:0,0,0>", state));
+
+        Assert.Null(state.AlarmCode);
+    }
+
+    [Fact]
+    public void Plain_alarm_status_keeps_the_code_from_the_one_off_message()
+    {
+        var state = new MachineState(3) { AlarmCode = 12, IsHomed = true };
+        Assert.True(StatusReportParser.Parse("<Alarm|MPos:0,0,0>", state));
+
+        Assert.Equal("Alarm", state.Status);
+        Assert.Equal(12, state.AlarmCode!.Value);
+        Assert.False(state.IsHomed);
+    }
+
+    [Fact]
+    public void Raw_alarm_message_is_recognized_with_and_without_a_code()
+    {
+        Assert.True(StatusReportParser.TryParseAlarmMessage("ALARM:12", out var code));
+        Assert.Equal(12, code);
+        Assert.True(StatusReportParser.TryParseAlarmMessage("ALARM", out var bare));
+        Assert.Equal(0, bare);
+        Assert.False(StatusReportParser.TryParseAlarmMessage("<Alarm:12|MPos:0,0,0>", out _));
+        Assert.False(StatusReportParser.TryParseAlarmMessage("ALARM:oops", out _));
+    }
+
+    [Fact]
     public void Line_number_stays_zero_when_field_is_absent()
     {
         var state = new MachineState(3);

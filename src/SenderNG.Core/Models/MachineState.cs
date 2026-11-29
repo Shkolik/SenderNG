@@ -48,6 +48,10 @@ public class MachineState
 {
     public int NumAxes { get; set; } = 3;
     public string Status { get; set; } = "Idle";
+
+    /// <summary>Alarm code parsed from an <c>Alarm:NN</c> status report; null when not in Alarm or the controller omitted it.</summary>
+    public int? AlarmCode { get; set; }
+
     public double[] Positions { get; set; } = new double[3];
 
     // Machine coordinates (MPos:) — independent of work offsets. A status report

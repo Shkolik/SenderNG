@@ -99,6 +99,43 @@ public static class StatusReportParser
         return true;
     }
 
+    /// <summary>
+    /// Parse a raw grbl <c>ALARM:NN</c> message (the one-off line grbl prints
+    /// when an alarm fires; the status report itself is usually just
+    /// <c>&lt;Alarm|...&gt;</c>).
+    /// </summary>
+    public static bool TryParseAlarmMessage(string? line, out int code)
+    {
+        code = 0;
+        if (line is null)
+            return false;
+
+        var text = line.Trim();
+        if (text.Length < 5 || !text.StartsWith("ALARM", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (text.Length == 5)
+            return true; // bare ALARM: state update without a code
+        if (text[5] != ':')
+            return false;
+
+        return int.TryParse(text[6..], NumberStyles.Integer, CultureInfo.InvariantCulture, out code)
+            && code > 0;
+    }
+
+    /// <summary>Parse the numeric code from a grblHAL <c>Alarm:NN</c> status word (null for a bare "Alarm").</summary>
+    private static int? ParseAlarmCode(string status)
+    {
+        if (!status.StartsWith("Alarm", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var colon = status.IndexOf(':');
+        return colon >= 0
+            && int.TryParse(status[(colon + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var code)
+            && code > 0
+                ? code
+                : null;
+    }
+
     private static bool TryParseStatusReport(string line, MachineState state)
     {
         if (!line.StartsWith('<') || !line.EndsWith('>'))
@@ -106,13 +143,22 @@ public static class StatusReportParser
 
         // Report format: <Status|WPos:x,y,z|MPos:x,y,z|WCO:x,y,z|FS:feed,speed|Ov:f,r,s|Pn:flags|A:accessory|WCS:g54|...>
         var fields = line[1..^1].Split('|');
-        state.Status = fields[0];
+        var status = fields[0];
+        var isAlarm = status.StartsWith("Alarm", StringComparison.OrdinalIgnoreCase);
+        var alarmCode = ParseAlarmCode(status);
+        // grbl usually reports the code in a separate ALARM:NN message and then
+        // sends plain <Alarm|...> status reports; keep the code until the alarm
+        // clears instead of dropping it on the next status report.
+        if (isAlarm && alarmCode is null)
+            alarmCode = state.AlarmCode;
+        state.Status = status;
+        state.AlarmCode = alarmCode;
 
         // An alarm always means the machine needs (re-)homing: the reported
         // homed state is lost regardless of whether the alarm is then cleared
         // with $X (unlock without homing). Classic grbl's status report has no
         // explicit homed flag, so the alarm transition is the honest signal.
-        if (fields[0].Equals("Alarm", StringComparison.OrdinalIgnoreCase))
+        if (isAlarm)
             state.IsHomed = false;
 
         // Each status report fully describes the current pin/switch state, so the

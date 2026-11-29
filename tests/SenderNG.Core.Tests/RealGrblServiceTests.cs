@@ -229,6 +229,26 @@ public class RealGrblServiceTests
     }
 
     [Fact]
+    public async Task Raw_alarm_message_sets_the_code_and_survives_plain_alarm_status_reports()
+    {
+        var transport = new FakeGrblTransport();
+        using var svc = new RealGrblService(transport);
+        MachineState? latest = null;
+        svc.State.Subscribe(s => latest = s);
+        await svc.ConnectAsync("fake");
+
+        transport.Enqueue("ALARM:12");
+        await WaitUntil(() => latest?.AlarmCode == 12);
+
+        // grbl follows the one-off message with plain <Alarm|...> reports; the
+        // code must not be lost on the first of them.
+        transport.Enqueue("<Alarm|MPos:0,0,0>");
+        await WaitUntil(() => latest?.Status == "Alarm");
+
+        Assert.Equal(12, latest!.AlarmCode);
+    }
+
+    [Fact]
     [Trait("Category", "Timing")]
     public async Task Connect_to_a_silent_non_resetting_transport_fails_fast()
     {
