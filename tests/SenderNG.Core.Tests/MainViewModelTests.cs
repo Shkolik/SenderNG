@@ -267,6 +267,41 @@ public class MainViewModelTests
         }
     }
 
+    [Fact]
+    public async Task Connect_dialog_websocket_choice_connects_over_websocket()
+    {
+        // A controller flashed with only the WebSocket plugin: the ws:// scheme in
+        // the endpoint must select WebSocketGrblTransport and complete the handshake.
+        await using var server = FakeGrblWebSocketServer.Start(GrblWebSocketReply);
+        var settings = MakeSettings();
+        var provider = MakeProvider(settings);
+        var dialogs = new StubDialogService();
+        var vm = new MainViewModel(provider.GetRequiredService<RealGrblService>(), settings, provider, dialogs: dialogs);
+
+        var task = vm.ShowConnectDialogAsync();
+        var connectVm = Assert.IsType<CNC.Core.ViewModels.ConnectViewModel>(dialogs.LastVm);
+        connectVm.SelectedIndex = (int)CNC.Core.ViewModels.ConnectMode.Network;
+        connectVm.NetworkEndpoint = $"ws://127.0.0.1:{server.Port}";
+        connectVm.ConnectCommand.Execute(null);
+        await task;
+
+        Assert.False(vm.IsDemo);
+        Assert.True(vm.IsConnected);
+        Assert.Contains($"Connected: ws://127.0.0.1:{server.Port}", vm.Status);
+        var saved = new SettingsService(settings.SettingsDir).Load();
+        Assert.Equal($"ws://127.0.0.1:{server.Port}", saved.Connection.LastNetworkEndpoint);
+    }
+
+    /// <summary>Answers the connect handshake for the fake WebSocket server.</summary>
+    private static string? GrblWebSocketReply(string request) => request.TrimEnd('\r', '\n') switch
+    {
+        "$I" => "[VER:1.1f.20230820:]\n[OPT:V,15,128]\nok\n",
+        "$G" => "[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F0 S0]\nok\n",
+        "$#" => "[G54:0,0,0]\nok\n",
+        "?" => "<Idle|MPos:0,0,0|FS:0,0>\n",
+        _ => "ok\n",
+    };
+
     /// <summary>
     /// Minimal grbl-over-TCP responder: answers the connect handshake ($I/$#/$G
     /// and any command with "ok") and the realtime '?' poll, so a network connect

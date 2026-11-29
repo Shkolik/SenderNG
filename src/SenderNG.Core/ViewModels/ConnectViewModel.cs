@@ -293,7 +293,7 @@ public class ConnectViewModel : ViewModelBase, IClosableDialog, IDisposable
         : Resolve("connect.noPortsHint", "No serial ports found — plug in a controller and it will be detected automatically.");
 
     public string NetworkNote => NetworkEnabled
-        ? Resolve("connect.networkNote", "Connect to a grblHAL controller with Ethernet/WiFi (TCP). Example: 192.168.5.1:23")
+        ? Resolve("connect.networkNote", "Connect to a grblHAL controller over Ethernet/WiFi. Telnet: 192.168.5.1:23 · WebSocket: ws://192.168.5.1:80")
         : Resolve("connect.networkNoteDisabled", "Network connectivity is not enabled in settings (settings.json → NetworkAvailable).");
 
     /// <summary>Describes demo mode inside the Demo tab (the user must opt in knowingly).</summary>
@@ -328,9 +328,54 @@ public class ConnectViewModel : ViewModelBase, IClosableDialog, IDisposable
             if (SetField(ref _networkEndpoint, value ?? string.Empty))
             {
                 ClearError();
+                OnPropertyChanged(nameof(IsWebSocket));
                 RaiseCanConnectChanged();
             }
         }
+    }
+
+    /// <summary>
+    /// True when the endpoint targets a WebSocket (<c>ws://</c>/<c>wss://</c>).
+    /// Toggling rewrites the scheme and the protocol's default port (23 ↔ 80);
+    /// a custom port is kept.
+    /// </summary>
+    public bool IsWebSocket
+    {
+        get => _networkEndpoint.TrimStart().StartsWith("ws://", StringComparison.OrdinalIgnoreCase)
+            || _networkEndpoint.TrimStart().StartsWith("wss://", StringComparison.OrdinalIgnoreCase);
+        set
+        {
+            if (value == IsWebSocket)
+                return;
+            NetworkEndpoint = RetargetTransport(NetworkEndpoint, value);
+        }
+    }
+
+    private static string RetargetTransport(string endpoint, bool webSocket)
+    {
+        var trimmed = endpoint?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0)
+            return webSocket ? "ws://192.168.5.1:80" : "192.168.5.1:23";
+
+        if (!CNC.Core.Services.NetworkEndpoint.TryParse(trimmed, out _, out var host, out var port, out var secure))
+            return webSocket ? "ws://" + trimmed : trimmed;
+
+        if (webSocket)
+        {
+            var targetPort = port == CNC.Core.Services.NetworkEndpoint.TelnetDefaultPort
+                ? CNC.Core.Services.NetworkEndpoint.WebSocketDefaultPort
+                : port;
+            return CNC.Core.Services.NetworkEndpoint.Format(
+                CNC.Core.Services.NetworkTransport.WebSocket, host, targetPort);
+        }
+
+        var telnetPort = port == (secure
+            ? CNC.Core.Services.NetworkEndpoint.SecureWebSocketDefaultPort
+            : CNC.Core.Services.NetworkEndpoint.WebSocketDefaultPort)
+            ? CNC.Core.Services.NetworkEndpoint.TelnetDefaultPort
+            : port;
+        return CNC.Core.Services.NetworkEndpoint.Format(
+            CNC.Core.Services.NetworkTransport.Telnet, host, telnetPort);
     }
 
     /// <summary>The user's choice (valid only after Connect closes true).</summary>
@@ -348,7 +393,8 @@ public class ConnectViewModel : ViewModelBase, IClosableDialog, IDisposable
     private bool CanConnect => !IsConnecting && (SelectedTab switch
     {
         ConnectMode.Serial => !string.IsNullOrEmpty(SelectedPort),
-        ConnectMode.Network => TcpGrblTransport.TryParseEndpoint(NetworkEndpoint, out _, out _),
+        ConnectMode.Network => CNC.Core.Services.NetworkEndpoint.TryParse(
+            NetworkEndpoint, out _, out _, out _, out _),
         _ => true,
     });
 
@@ -427,6 +473,7 @@ public class ConnectViewModel : ViewModelBase, IClosableDialog, IDisposable
         _demoAxes = Math.Clamp(profile.DemoAxes, DemoAxisOptions[0], DemoAxisOptions[^1]);
         OnPropertyChanged(nameof(BaudRate));
         OnPropertyChanged(nameof(NetworkEndpoint));
+        OnPropertyChanged(nameof(IsWebSocket));
         OnPropertyChanged(nameof(SelectedResetMode));
         OnPropertyChanged(nameof(SelectedResetModeOption));
         OnPropertyChanged(nameof(DemoAxes));

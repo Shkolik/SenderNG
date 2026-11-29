@@ -357,6 +357,58 @@ public class ConnectViewModelTests
     }
 
     [Fact]
+    public void WebSocket_toggle_rewrites_the_scheme_and_default_port()
+    {
+        var vm = new ConnectViewModel(SettingsWith(), Global(), new StubComPorts([]));
+        vm.SelectedIndex = (int)ConnectMode.Network;
+        vm.NetworkEndpoint = "192.168.5.1:23";
+        Assert.False(vm.IsWebSocket);
+
+        vm.IsWebSocket = true;
+        Assert.Equal("ws://192.168.5.1:80", vm.NetworkEndpoint);
+        Assert.True(vm.IsWebSocket);
+        Assert.True(vm.ConnectCommand.CanExecute(null));
+
+        vm.IsWebSocket = false;
+        Assert.Equal("192.168.5.1:23", vm.NetworkEndpoint);
+        Assert.False(vm.IsWebSocket);
+    }
+
+    [Fact]
+    public void WebSocket_toggle_keeps_a_custom_port()
+    {
+        var vm = new ConnectViewModel(SettingsWith(), Global(), new StubComPorts([]));
+        vm.SelectedIndex = (int)ConnectMode.Network;
+        vm.NetworkEndpoint = "10.0.0.5:8080";
+
+        vm.IsWebSocket = true;
+        Assert.Equal("ws://10.0.0.5:8080", vm.NetworkEndpoint);
+    }
+
+    [Fact]
+    public void Typing_a_websocket_scheme_checks_the_toggle()
+    {
+        var vm = new ConnectViewModel(SettingsWith(), Global(), new StubComPorts([]));
+        vm.SelectedIndex = (int)ConnectMode.Network;
+
+        vm.NetworkEndpoint = "wss://cnc.local:8443";
+
+        Assert.True(vm.IsWebSocket);
+        Assert.True(vm.ConnectCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void WebSocket_endpoint_prefills_from_the_profile()
+    {
+        var profile = SettingsWith();
+        profile.Connection.LastNetworkEndpoint = "ws://192.168.5.1:80";
+        var vm = new ConnectViewModel(profile, Global(), new StubComPorts([]));
+
+        Assert.Equal("ws://192.168.5.1:80", vm.NetworkEndpoint);
+        Assert.True(vm.IsWebSocket);
+    }
+
+    [Fact]
     public void Demo_tab_always_available_and_connectable()
     {
         var settings = SettingsWith();

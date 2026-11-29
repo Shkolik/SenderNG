@@ -62,37 +62,16 @@ public sealed class TcpGrblTransport : IGrblTransport, IPortPresenceCheck
     /// <summary>Parse a "host:port" endpoint ("host" defaults to port 23). IPv6 hosts must be bracketed ([::1]:23).</summary>
     public static bool TryParseEndpoint(string? target, out string host, out int port)
     {
-        host = string.Empty;
-        port = DefaultPort;
-
         var t = target?.Trim() ?? string.Empty;
-        if (t.Length == 0 || t.EndsWith(':'))
+        // A WebSocket target carries its own scheme and needs WebSocketGrblTransport.
+        if (t.StartsWith("ws://", StringComparison.OrdinalIgnoreCase)
+            || t.StartsWith("wss://", StringComparison.OrdinalIgnoreCase))
+        {
+            host = string.Empty;
+            port = 0;
             return false;
-
-        if (t.StartsWith('['))
-        {
-            // Bracketed IPv6: [::1] or [::1]:23
-            var close = t.IndexOf(']');
-            if (close <= 1)
-                return false;
-            host = t[1..close];
-            var rest = t[(close + 1)..];
-            if (rest.Length == 0)
-                return host.Length > 0;
-            return rest[0] == ':'
-                && int.TryParse(rest[1..], out port) && port is > 0 and <= 65535;
         }
-
-        var idx = t.LastIndexOf(':');
-        if (idx > 0)
-        {
-            // host:port (the trailing-colon case was rejected above).
-            host = t[..idx];
-            return int.TryParse(t[(idx + 1)..], out port) && port is > 0 and <= 65535;
-        }
-
-        host = t;
-        return host.Length > 0;
+        return NetworkEndpoint.TryParseHostPort(t, DefaultPort, out host, out port);
     }
 
     public void Open(string target, int baudRate, ConnectResetMode resetMode = ConnectResetMode.None)

@@ -140,6 +140,9 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                         <TextBox Text="{Binding NetworkEndpoint, Mode=TwoWay}"
                                  FontSize="12" Height="24"
                                  CornerRadius="0" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" />
+                        <CheckBox Content="{loc:Loc connect.webSocket}"
+                                  IsChecked="{Binding IsWebSocket, Mode=TwoWay}"
+                                  FontSize="12" CornerRadius="0" />
                         <TextBlock Text="{Binding NetworkNote}" FontSize="11" Foreground="{DynamicResource Sender.Text.Secondary}"
                                    TextWrapping="Wrap" />
                     </StackPanel>

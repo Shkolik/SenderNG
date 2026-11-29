@@ -104,6 +104,50 @@ public class ConnectViewHeadlessTests
     }
 
     [AvaloniaFact]
+    public void WebSocket_toggle_rewrites_the_endpoint_and_enter_connects_with_it()
+    {
+        var previous = LocalizationService.Current;
+        try
+        {
+            LocalizationService.Current = HeadlessTestCatalog.Locale;
+            var attempts = new List<ConnectResult>();
+            var vm = new ConnectViewModel(
+                new MachineProfile(), new GlobalSettings { NetworkAvailable = true },
+                connect: choice =>
+                {
+                    attempts.Add(choice);
+                    return Task.FromResult<string?>("No controller answered.");
+                });
+            vm.SelectedIndex = (int)ConnectMode.Network;
+            vm.NetworkEndpoint = "192.168.5.1:23";
+
+            var view = new ConnectView { DataContext = vm };
+            var window = new Window { Width = 380, Height = 420, Content = view };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var webSocket = view.GetVisualDescendants().OfType<CheckBox>().Single();
+            webSocket.IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(vm.IsWebSocket);
+            Assert.Equal("ws://192.168.5.1:80", vm.NetworkEndpoint);
+
+            view.GetVisualDescendants().OfType<TextBox>().First().Focus();
+            Dispatcher.UIThread.RunJobs();
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+
+            var choice = Assert.Single(attempts);
+            Assert.Equal("ws://192.168.5.1:80", choice.Endpoint);
+        }
+        finally
+        {
+            LocalizationService.Current = previous;
+        }
+    }
+
+    [AvaloniaFact]
     public void Enter_on_the_closed_port_selector_starts_the_connect_attempt()
     {
         var previous = LocalizationService.Current;

@@ -38,10 +38,10 @@ mist. Axis count comes from `[AXS:]`, tool count from the 4th `[OPT:]` field.
 ## Controller connect (Serial / Network / Demo) — DONE
 
 **Resolved (connect dialog v2):** the connect dialog is a three-tab dialog —
-Serial (port list + refresh + baud, grayed when no ports found), Network (TCP
-endpoint for grblHAL Ethernet boards, enabled only when the settings say network
-connectivity is available) and Demo (always available, with a disclaimer). The
-app starts **disconnected** — it is never launched in demo mode — the connect
+Serial (port list + refresh + baud, grayed when no ports found), Network (TCP or
+WebSocket endpoint for grblHAL Ethernet boards, enabled only when the settings say
+network connectivity is available) and Demo (always available, with a disclaimer).
+The app starts **disconnected** — it is never launched in demo mode — the connect
 dialog opens right after startup, and the UI shows an obvious "NOT CONNECTED"
 state until the user picks Serial / Network / Demo. Network plumbing is in:
 `TcpGrblTransport` (`IGrblTransport` over a TCP socket) drives the existing
@@ -224,8 +224,9 @@ set was checked for parity defaults before finalizing.
   + controller `[AXS:]` letters).
   Continuous jog (hold-to-jog: velocity-based `$J=` + stop-on-release 0x85)
   is implemented (2026-09-17).
-- Telnet / WebSocket transports: `TcpGrblTransport` covers plain TCP; telnet
-  option negotiation and WebSocket are still not implemented.
+- Telnet / WebSocket transports: `TcpGrblTransport` covers plain TCP and
+  `WebSocketGrblTransport` covers grblHAL WebSocket-only firmware
+  (`ws://`/`wss://`); telnet option negotiation is still not implemented.
 - **Camera** — deferred indefinitely: no planned in-app value. If ever
   wanted, it comes as a 3rd-party plugin; the old plan's libs
   (OpenCvSharp / DirectShow / V4L2 capture) live here in the decision tree

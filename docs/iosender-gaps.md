@@ -60,11 +60,13 @@ closing cancels an active hold.
       re-runs on a reconnect. Verified on hardware: the pulse path runs without error
       and stays non-destructive (this grblHAL board doesn't need it and is slow to
       re-identify after a pulse, which matches ioSender's Arduino-targeted behavior).
-- [x] **Network (TCP) transport** — `TcpGrblTransport` implements `IGrblTransport`
-      over a plain TCP socket for grblHAL Ethernet boards (`host[:port]`, default
-      port 23); it plugs into the existing `RealGrblService`. `NetworkAvailable` /
-      `NetworkEndpoint` settings gate the dialog's Network tab. Telnet option
-      negotiation and WebSocket remain future work.
+- [x] **Network (TCP / WebSocket) transport** — `TcpGrblTransport` implements
+      `IGrblTransport` over a plain TCP socket for grblHAL Ethernet boards
+      (`host[:port]`, default port 23); `WebSocketGrblTransport` covers boards
+      flashed with the WebSocket plugin (`ws://`/`wss://`, default 80/443). Both
+      plug into the existing `RealGrblService`. `NetworkAvailable` /
+      `LastNetworkEndpoint` settings gate and prefill the dialog's Network tab.
+      Telnet option negotiation remains future work.
 
 ## Priority 1 — Base widgets and processes (mill + foam)
 
@@ -384,9 +386,9 @@ Explicitly deferred per `docs/ROADMAP.md`. Tick when deliberately started.
 - [x] **Localization** — ioSender ships 9 locales; SenderNG ships en/ru/fr/es/de
       JSON catalogs with per-plugin overrides and live switching — see
       `docs/localization.md`; more locales are catalog-only work.
-- [ ] **Telnet / WebSocket transports** — `TcpGrblTransport` covers plain TCP
-      (grblHAL Ethernet); telnet option negotiation and WebSocket remain
-      deliberate stubs.
+- [x] **Telnet / WebSocket transports** — `TcpGrblTransport` covers plain TCP
+      (grblHAL Ethernet); `WebSocketGrblTransport` covers the WebSocket-only
+      firmware (`ws://`/`wss://`). Telnet option negotiation remains future work.
 
 ## Cross-cutting tech debt (architecture §8)
 

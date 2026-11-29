@@ -41,7 +41,7 @@ SenderNG is a focused fork of ioSender. The main differences are cross-platform 
 
 ![Foam mode](/docs/images/foam_plot_jog.png)
 
-- Connect: three-tab connect dialog — Serial (port list, refresh, baud), Network (TCP, for grblHAL Ethernet boards) and Demo (always available, with a disclaimer). The app starts disconnected and shows an obvious "NOT CONNECTED" state until you pick one.
+- Connect: three-tab connect dialog — Serial (port list, refresh, baud), Network (TCP or WebSocket, for grblHAL Ethernet boards) and Demo (always available, with a disclaimer). The app starts disconnected and shows an obvious "NOT CONNECTED" state until you pick one.
 
 ![Connect dialog](/docs/images/connect.png)
 
@@ -142,11 +142,11 @@ SenderNG speaks the grbl / grblHAL protocol:
 
 - **grblHAL** — the primary target. Full capability detection via the connect-time `$I` handshake: axis count and letters (`[AXS:]`), tool count, options, signals, settings catalog (`$ES`/`$EG`), the G10 L1 tool table, and extended coordinate systems (G59.2/G59.3).
 - **Classic grbl 1.1 and forks** (e.g. the mega5x 1.2i build) — verified against real boards. Detection degrades gracefully: no `[AXS:]` → 3-axis default, settings fall back to the embedded English catalog, no G10 L1 tool table, coordinate systems limited to G54..G59, and mist (M7) follows the `[OPT:]` `M` option letter (grblHAL always supports it).
-- **Transports** — serial (COM ports, `/dev/ttyUSB*`, `/dev/ttyACM*`), plain TCP (grblHAL Ethernet boards), or Demo mode.
+- **Transports** — serial (COM ports, `/dev/ttyUSB*`, `/dev/ttyACM*`), TCP or WebSocket (grblHAL Ethernet boards; `ws://`/`wss://` selects WebSocket), or Demo mode.
 
 Limitations:
 
-- TCP only — no telnet option negotiation and no WebSocket transport yet.
+- TCP is a raw stream: no telnet option negotiation. WebSocket requires the controller's WebSocket service (grblHAL boards flashed without telnet).
 - The app shows as many axes as the firmware reports; producing multi-axis G-code is CAM's scope.
 - Machine kinematics are profile-declared: each profile declares its planes and axis roles (linear/rotary, direction, sign, optional CAM alias) and the app resolves them against the controller's reported `[AXS:]` letters for the jog layout, plotter, outline and DRO. Limits: the 3D world mapping assumes Width → X, Length → Y, Height → Z, so a sideways or gantry-rotated frame cannot be expressed yet; a controller with remapped letters is unit-tested only, not bench-verified; a rotary axis's pivot is stored but not yet used by a view.
 - Camera support is deferred indefinitely (if ever, as a 3rd-party plugin).

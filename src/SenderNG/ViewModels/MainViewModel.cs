@@ -1251,9 +1251,16 @@ public class MainViewModel : ViewModelBase, IDisposable
         Status = LocText.Format("app.msg.connectingTo", "Connecting to {0}...", target.Address);
         try
         {
-            await ApplyConnectionAsync(new CNC.Core.ViewModels.ConnectResult(
-                target.Mode, target.Address, target.BaudRate ?? 0, null,
-                target.ResetMode, ProfileId: target.ProfileId));
+            // Network targets carry their transport in the address scheme; the
+            // endpoint must go in the Endpoint slot, not Port.
+            var choice = target.Mode == CNC.Core.ViewModels.ConnectMode.Network
+                ? new CNC.Core.ViewModels.ConnectResult(
+                    CNC.Core.ViewModels.ConnectMode.Network, null, 0, target.Address,
+                    ProfileId: target.ProfileId)
+                : new CNC.Core.ViewModels.ConnectResult(
+                    CNC.Core.ViewModels.ConnectMode.Serial, target.Address, target.BaudRate ?? 0, null,
+                    target.ResetMode, ProfileId: target.ProfileId);
+            await ApplyConnectionAsync(choice);
         }
         catch (Exception ex)
         {
@@ -2137,18 +2144,26 @@ public class MainViewModel : ViewModelBase, IDisposable
         }
     }
 
-    /// <summary>Connect the network service to a grblHAL TCP endpoint (host[:port]).</summary>
+    /// <summary>
+    /// Connect the network service to a grblHAL endpoint. The scheme selects the
+    /// transport: <c>ws://</c>/<c>wss://</c> is WebSocket, a bare host:port is
+    /// telnet (grblHAL boards may be flashed with only one of the two).
+    /// </summary>
     private async Task ConnectNetworkAsync(string? endpoint)
     {
         if (string.IsNullOrWhiteSpace(endpoint)
-            || !CNC.Core.Services.TcpGrblTransport.TryParseEndpoint(endpoint, out _, out _))
+            || !CNC.Core.Services.NetworkEndpoint.TryParse(endpoint, out var transport, out _, out _, out _))
         {
             Status = LocText.Resolve("app.msg.invalidEndpoint", "Invalid network endpoint");
             return;
         }
 
         Status = LocText.Format("app.msg.connectingTo", "Connecting to {0}...", endpoint);
-        var network = new RealGrblService(new CNC.Core.Services.TcpGrblTransport());
+        CNC.Core.Abstractions.IGrblTransport networkTransport =
+            transport == CNC.Core.Services.NetworkTransport.WebSocket
+                ? new CNC.Core.Services.WebSocketGrblTransport()
+                : new CNC.Core.Services.TcpGrblTransport();
+        var network = new RealGrblService(networkTransport);
         _networkService = network;
         SwapInner(network);
         await ConnectToAsync(endpoint, null);
