@@ -59,6 +59,18 @@ public class MainViewModelTests
         public object CreateView(object viewModel) => new object();
     }
 
+    private sealed class MenuStubModule(string id, string name) : IModule
+    {
+        public string Id => id;
+        public string Name => name;
+        public int Order => 0;
+        public PanelHint Panel => PanelHint.Menu;
+        public IReadOnlyList<HotKey> HotKeys { get; } = [];
+        public void RegisterServices(IServiceCollection services) { }
+        public object CreateViewModel(IServiceProvider serviceProvider) => new object();
+        public object CreateView(object viewModel) => new object();
+    }
+
     private static SettingsService MakeSettings()
     {
         var dir = Path.Combine(Path.GetTempPath(), "senderng-tests-" + Guid.NewGuid().ToString("N"));
@@ -539,6 +551,33 @@ public class MainViewModelTests
         var freshSettings = new SettingsService(settings.SettingsDir);
         Assert.Equal(defaultId, freshSettings.Global.ActiveProfileId);
         Assert.False(vm.IsConnected);
+    }
+
+    [Theory]
+    [InlineData("grbl-settings", "GRBL Settings", "Настройки GRBL")]
+    [InlineData("stepper-calibration", "Stepper Calibration", "Калибровка шаговых двигателей")]
+    public async Task Menu_module_dialog_title_is_localized(
+        string id, string englishName, string russianTitle)
+    {
+        var settings = MakeSettings();
+        var localization = LocalizationService.LoadFromDirectory(
+            Path.Combine(AppContext.BaseDirectory, "Locale"), "ru");
+        var services = new ServiceCollection();
+        services.AddSingleton(settings);
+        services.AddSingleton(localization);
+        services.AddSingleton(_ => new DemoGrblService(settings.Load()));
+        services.AddSingleton<RealGrblService>();
+        var provider = services.BuildServiceProvider();
+        var module = new MenuStubModule(id, englishName);
+        var dialogs = new StubDialogService();
+        using var vm = new MainViewModel(
+            provider.GetRequiredService<DemoGrblService>(), settings, provider,
+            modules: [module], dialogs: dialogs);
+
+        vm.OpenMenuModuleCommand.Execute(module);
+
+        Assert.Equal(russianTitle, dialogs.LastTitle);
+        await Task.CompletedTask;
     }
 }
 
@@ -1051,6 +1090,8 @@ public class MainViewModelCycleEnablementTests
     {
         public object? LastVm { get; private set; }
 
+        public string? LastTitle { get; private set; }
+
         public (double Width, double Height)? LastPreferredSize { get; private set; }
 
         public (double Width, double Height)? LastMinSize { get; private set; }
@@ -1060,6 +1101,7 @@ public class MainViewModelCycleEnablementTests
             (double Width, double Height)? minSize = null)
         {
             LastVm = viewModel;
+            LastTitle = title;
             LastPreferredSize = preferredSize;
             LastMinSize = minSize;
             var tcs = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1228,8 +1270,9 @@ public class MainViewModelCycleEnablementTests
         var services = new ServiceCollection();
         services.AddSingleton(settings);
         services.AddSingleton(_ => new DemoGrblService(settings.Load()));
-        services.AddSingleton(LocalizationService.LoadFromDirectory(
-            Path.Combine(AppContext.BaseDirectory, "Locale")));
+        var localization = LocalizationService.LoadFromDirectory(
+            Path.Combine(AppContext.BaseDirectory, "Locale"), "ru");
+        services.AddSingleton(localization);
         services.AddSingleton<IModule>(module);
         module.RegisterServices(services);
         var provider = services.BuildServiceProvider();
@@ -1242,6 +1285,7 @@ public class MainViewModelCycleEnablementTests
             await Task.Delay(5);
 
         Assert.NotNull(dialogs.LastVm);
+        Assert.Equal("Настройки приложения", dialogs.LastTitle);
         Assert.Equal<(double, double)?>((960.0, 600.0), dialogs.LastPreferredSize);
         Assert.Equal<(double, double)?>((800.0, 480.0), dialogs.LastMinSize);
     }

@@ -1175,7 +1175,7 @@ public class MainViewModel : ViewModelBase, IDisposable
             settingsVm.PreselectProfiles = profiles;
         try
         {
-            await _dialogs.ShowDialogAsync(module.Name, viewModel,
+            await _dialogs.ShowDialogAsync(LocalizedModuleName(module), viewModel,
                 module.DialogPreferredSize, module.DialogMinimumSize);
         }
         finally
@@ -1611,7 +1611,7 @@ public class MainViewModel : ViewModelBase, IDisposable
         {
             viewModel = module.CreateViewModel(_services);
             ApplySettingsDialogGuards(viewModel);
-            await _dialogs.ShowDialogAsync(module.Name, viewModel,
+            await _dialogs.ShowDialogAsync(LocalizedModuleName(module), viewModel,
                 module.DialogPreferredSize, module.DialogMinimumSize);
         }
         catch (Exception ex)
