@@ -203,16 +203,20 @@ public class ConsoleViewModelTests
     }
 
     [Fact]
-    public void Log_is_capped_at_200_lines()
+    public void Log_keeps_unbounded_history()
     {
+        // The view virtualizes the list, so the view model no longer trims: old
+        // output stays available for scroll-back (the 200-line cap made reading
+        // back impossible while the controller kept talking).
         var grbl = new LineGrbl();
         var vm = new ConsoleViewModel(grbl, MakeSettings());
 
-        for (var i = 0; i < 250; i++)
+        for (var i = 0; i < 20_000; i++)
             grbl.Lines.OnNext($"line {i}");
 
-        Assert.Equal(200, vm.ConsoleLines.Count);
-        Assert.Equal("line 50", vm.ConsoleLines[0]);
+        Assert.Equal(20_000, vm.ConsoleLines.Count);
+        Assert.Equal("line 0", vm.ConsoleLines[0]);
+        Assert.Equal("line 19999", vm.ConsoleLines[^1]);
     }
 
     [Fact]
@@ -222,12 +226,16 @@ public class ConsoleViewModelTests
         var settings = MakeSettings();
         var vm = new ConsoleViewModel(grbl, settings);
 
+        Assert.True(vm.AutoScroll); // default: follow the newest output
+
         vm.Verbose = true;
+        vm.AutoScroll = false;
         vm.FilterRealtime = true;
         vm.ShowAllRealtime = true;
 
         var reloaded = ConsoleSettingsStore.Load(new SettingsService(settings.SettingsDir).Global);
         Assert.True(reloaded.Verbose);
+        Assert.False(reloaded.AutoScroll);
         Assert.True(reloaded.FilterRealtime);
         Assert.True(reloaded.ShowAllRealtime);
     }

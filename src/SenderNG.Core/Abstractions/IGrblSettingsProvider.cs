@@ -47,7 +47,8 @@ public interface IGrblSettingsProvider
 
     /// <summary>
     /// <c>$ES</c> dump: "<c>[SETTING:id|group|name|unit|type|format|min|max|reboot|allowNull]</c>"
-    /// lines (grblHAL with ENUMS only; empty otherwise).
+    /// lines; the trailing <c>reboot</c>/<c>allowNull</c> fields may be absent on older
+    /// grblHAL firmware (grblHAL with ENUMS only; empty otherwise).
     /// </summary>
     Task<IReadOnlyList<string>> GetSettingDetailLinesAsync() =>
         Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());

@@ -197,6 +197,16 @@ public class ConnectViewModelTests
     }
 
     [Fact]
+    public void Defaults_to_the_grblHAL_factory_network_endpoint()
+    {
+        // grblHAL's network defaults are 192.168.5.1:23 — prefill those when the
+        // profile has no last-good endpoint, so a fresh install can Connect as-is.
+        var vm = new ConnectViewModel(SettingsWith(), Global(), new StubComPorts([]));
+
+        Assert.Equal("192.168.5.1:23", vm.NetworkEndpoint);
+    }
+
+    [Fact]
     public void Cancel_requests_close_false()
     {
         var vm = new ConnectViewModel(SettingsWith(), Global(), new StubComPorts(["COM3"]));

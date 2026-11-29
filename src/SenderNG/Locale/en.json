@@ -247,6 +247,8 @@
     "module.program.hotkey.sendSelection": "Send selected lines",
     "module.program.hotkey.runFromLine": "Run from line",
     "module.console.verbose": "Verbose",
+    "module.console.autoScroll": "Auto-scroll",
+    "module.console.copyAll": "Copy all",
     "module.console.filterRealtime": "Filter out realtime responses",
     "module.console.showAllRealtime": "Show all realtime responses",
     "module.offsets-table.offset": "Offset",
@@ -411,7 +413,7 @@
     "connect.reset.dtr": "Toggle DTR",
     "connect.reset.rts": "Toggle RTS",
     "connect.noPortsHint": "No serial ports found — plug in a controller and it will be detected automatically.",
-    "connect.networkNote": "Connect to a grblHAL controller with Ethernet/WiFi (TCP). Example: 192.168.1.100:23",
+    "connect.networkNote": "Connect to a grblHAL controller with Ethernet/WiFi (TCP). Example: 192.168.5.1:23",
     "connect.networkNoteDisabled": "Network connectivity is not enabled in settings.",
     "connect.demoDisclaimer": "Demo mode simulates a controller locally so you can evaluate the app without hardware. Machine movement is not real.",
     "connect.startDemo": "Start demo",
@@ -574,6 +576,11 @@
       "parent": 0,
       "name": "Limits"
     },
+    "4": {
+      "id": 4,
+      "parent": 0,
+      "name": "Dual axis"
+    },
     "5": {
       "id": 5,
       "parent": 0,
@@ -583,6 +590,16 @@
       "id": 6,
       "parent": 0,
       "name": "Spindle"
+    },
+    "7": {
+      "id": 7,
+      "parent": 0,
+      "name": "Spindle sync"
+    },
+    "8": {
+      "id": 8,
+      "parent": 0,
+      "name": "Spindle closed loop"
     },
     "9": {
       "id": 9,

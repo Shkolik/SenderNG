@@ -116,6 +116,7 @@ public sealed class GrblSettingGroup
 /// Pure parser for the grbl settings wire lines:
 ///   <c>$0=5.0</c>                      → value
 ///   <c>[SETTING:id|group|name|unit|type|format|min|max|reboot|allowNull]</c>  → metadata
+///                                      (the last two fields are optional in older firmware)
 ///   <c>[SETTINGGROUP:id|parent|name]</c> → group
 ///   <c>[SETTINGDESCR:id|description]</c> → description (firmware sends literal \n)
 /// Returns null for unrecognized lines so a malformed reply never throws.
@@ -134,11 +135,16 @@ public static class GrblSettingsParser
         return (id, trimmed[(eq + 1)..].Trim());
     }
 
-    /// <summary>Parse a <c>[SETTING:...]</c> metadata line. Unknown data types fall back to Text.</summary>
+    /// <summary>
+    /// Parse a <c>[SETTING:...]</c> metadata line. Unknown data types fall back to Text.
+    /// Only the first eight fields are mandatory: newer grblHAL appends
+    /// <c>reboot</c>/<c>allowNull</c>, but 1.1f-era firmware (e.g. the Teensy 4.1 build)
+    /// stops after max and sends e.g. <c>[SETTING:0|27|Step pulse time|microseconds|6|#0.0|2.0|]</c>.
+    /// </summary>
     public static GrblSetting? ParseSettingLine(string? line)
     {
         var fields = SplitBracket(line, "SETTING");
-        if (fields is null || fields.Count < 10)
+        if (fields is null || fields.Count < 8)
             return null;
 
         if (!int.TryParse(fields[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) ||

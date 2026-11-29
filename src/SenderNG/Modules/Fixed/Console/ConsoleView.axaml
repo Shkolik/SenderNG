@@ -38,6 +38,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:SenderNG.Modules.Fixed"
+             xmlns:sys="using:System"
              xmlns:loc="clr-namespace:SenderNG.Localization;assembly=SenderNG"
              mc:Ignorable="d" d:DesignWidth="500" d:DesignHeight="400"
              x:Class="SenderNG.Modules.Fixed.ConsoleView"
@@ -47,42 +48,68 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         <Grid RowDefinitions="Auto,*">
 
             <!-- Console settings (ioSender ConsoleControl parity): verbose output,
-                 filter realtime status reports, show all realtime responses. The
-                 labels are long, so they stack vertically to fit the tab width. -->
+                 auto-scroll, filter realtime status reports, show all realtime
+                 responses. Four checkboxes in two columns keeps the header compact
+                 while leaving the long labels readable. -->
             <Border Grid.Row="0" Background="{DynamicResource Sender.Bg.Chrome}" BorderBrush="{DynamicResource Sender.Border}" BorderThickness="0,0,0,1" Padding="4,3">
-                <StackPanel Orientation="Vertical" Spacing="1">
-                    <CheckBox Content="{loc:Loc module.console.verbose}" IsChecked="{Binding Verbose, Mode=TwoWay}"
-                              FontSize="11" CornerRadius="0" />
-                    <CheckBox Content="{loc:Loc module.console.filterRealtime}"
-                              IsChecked="{Binding FilterRealtime, Mode=TwoWay}"
-                              IsEnabled="{Binding Verbose}"
-                              FontSize="11" CornerRadius="0" />
-                    <CheckBox Content="{loc:Loc module.console.showAllRealtime}"
-                              IsChecked="{Binding ShowAllRealtime, Mode=TwoWay}"
-                              IsEnabled="{Binding Verbose}"
-                              FontSize="11" CornerRadius="0" />
-                    <Button Content="{loc:Loc common.clear}" Command="{Binding ClearCommand}"
-                            HorizontalAlignment="Left"
-                            CornerRadius="0" Background="{DynamicResource Sender.Bg.Button}" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1"
-                            Padding="10,0" Height="22" FontSize="11" Margin="0,3,0,0" />
+                <StackPanel Orientation="Vertical" Spacing="2">
+                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto">
+                        <CheckBox Grid.Row="0" Grid.Column="0"
+                                  Content="{loc:Loc module.console.verbose}" IsChecked="{Binding Verbose, Mode=TwoWay}"
+                                  FontSize="11" CornerRadius="0" />
+                        <CheckBox Grid.Row="1" Grid.Column="0"
+                                  Content="{loc:Loc module.console.autoScroll}" IsChecked="{Binding AutoScroll, Mode=TwoWay}"
+                                  FontSize="11" CornerRadius="0" />
+                        <CheckBox Grid.Row="0" Grid.Column="1" Margin="12,0,0,0"
+                                  Content="{loc:Loc module.console.filterRealtime}"
+                                  IsChecked="{Binding FilterRealtime, Mode=TwoWay}"
+                                  IsEnabled="{Binding Verbose}"
+                                  FontSize="11" CornerRadius="0" />
+                        <CheckBox Grid.Row="1" Grid.Column="1" Margin="12,0,0,0"
+                                  Content="{loc:Loc module.console.showAllRealtime}"
+                                  IsChecked="{Binding ShowAllRealtime, Mode=TwoWay}"
+                                  IsEnabled="{Binding Verbose}"
+                                  FontSize="11" CornerRadius="0" />
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,1,0,0">
+                        <Button Content="{loc:Loc common.clear}" Command="{Binding ClearCommand}"
+                                HorizontalAlignment="Left"
+                                CornerRadius="0" Background="{DynamicResource Sender.Bg.Button}" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1"
+                                Padding="10,0" Height="22" FontSize="11" />
+                        <Button Content="{loc:Loc module.console.copyAll}" Click="OnCopyAllClick"
+                                HorizontalAlignment="Left"
+                                CornerRadius="0" Background="{DynamicResource Sender.Bg.Button}" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1"
+                                Padding="10,0" Height="22" FontSize="11" />
+                    </StackPanel>
                 </StackPanel>
             </Border>
 
-            <!-- ioSender console: a read-only TextBox showing the whole log as one
-                 selectable/copyable text blob (its StringCollectionToTextConverter
-                 joins ResponseLog into Text). Replaced the per-line ListBox so the
-                 output can be selected and copied in one go. -->
-            <TextBox x:Name="ConsoleText" Grid.Row="1" IsReadOnly="True"
-                     Text="{Binding ConsoleText}" TextWrapping="NoWrap"
-                     CornerRadius="0" BorderBrush="{DynamicResource Sender.Border}" BorderThickness="0"
-                     FontSize="13" FontFamily="Consolas, Courier New, monospace"
-                     ScrollViewer.HorizontalScrollBarVisibility="Visible"
-                     ScrollViewer.VerticalScrollBarVisibility="Auto"
-                     AcceptsReturn="True"
-                     HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                     Height="NaN" MinHeight="0"
-                     VerticalContentAlignment="Top"
-                     Padding="4" />
+            <!-- Virtualized log: one selectable row per line, realised only while
+                 visible, so history can grow without the console slowing down (a
+                 single TextBox re-lays-out its whole text on every line). The outer
+                 ScrollViewer owns both offsets: scrolling to the newest line must
+                 never move the horizontal position. "Copy all" joins the log on
+                 demand instead of on every line. -->
+            <ScrollViewer x:Name="ConsoleScroll" Grid.Row="1"
+                          Background="{DynamicResource Sender.Bg.Window}"
+                          HorizontalScrollBarVisibility="Auto"
+                          VerticalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{Binding ConsoleLines}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <VirtualizingStackPanel Orientation="Vertical" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="sys:String">
+                            <SelectableTextBlock Text="{Binding}"
+                                                 TextWrapping="NoWrap"
+                                                 FontSize="13" FontFamily="Consolas, Courier New, monospace"
+                                                 Padding="4,0" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
         </Grid>
     </Border>
 </UserControl>

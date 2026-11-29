@@ -53,6 +53,10 @@ namespace SenderNG.Modules.Fixed;
 public sealed class ConsoleOptions
 {
     public bool Verbose { get; set; }
+
+    /// <summary>Pin to the newest output on every line; off lets the user read back without being yanked down.</summary>
+    public bool AutoScroll { get; set; } = true;
+
     public bool FilterRealtime { get; set; }
     public bool ShowAllRealtime { get; set; }
     public bool FilterOk { get; set; }
@@ -69,6 +73,7 @@ public static class ConsoleSettingsStore
         if (settings.ModuleSettings.TryGetValue(SectionKey, out var raw) && AsObject(raw) is { } section)
         {
             options.Verbose = ReadBool(section, "Verbose") ?? options.Verbose;
+            options.AutoScroll = ReadBool(section, "AutoScroll") ?? options.AutoScroll;
             options.FilterRealtime = ReadBool(section, "FilterRealtime") ?? options.FilterRealtime;
             options.ShowAllRealtime = ReadBool(section, "ShowAllRealtime") ?? options.ShowAllRealtime;
             options.FilterOk = ReadBool(section, "FilterOk") ?? options.FilterOk;
@@ -81,6 +86,7 @@ public static class ConsoleSettingsStore
         settings.ModuleSettings[SectionKey] = new Dictionary<string, object?>
         {
             ["Verbose"] = options.Verbose,
+            ["AutoScroll"] = options.AutoScroll,
             ["FilterRealtime"] = options.FilterRealtime,
             ["ShowAllRealtime"] = options.ShowAllRealtime,
             ["FilterOk"] = options.FilterOk,
@@ -128,14 +134,14 @@ public static class ConsoleSettingsStore
 /// meaningful lines are shown (status reports, "$" dumps, "ok" and
 /// [GC...]/enumeration replies are hidden); with Verbose everything appears,
 /// subject to "Filter out realtime responses" and "Show all realtime
-/// responses" (unchanged status reports are hidden unless shown). The log is
-/// capped at 200 lines like ioSender.
+/// responses" (unchanged status reports are hidden unless shown). The history
+/// is unbounded: the view renders it as a virtualized list, so adding lines does
+/// not re-measure the whole log (which is why the old TextBox needed a 200-line
+/// cap).
 /// </para>
 /// </summary>
 public class ConsoleViewModel : ViewModelBase
 {
-    private const int MaxLines = 200;
-
     private readonly SettingsService _settings;
     private readonly ConsoleOptions _options;
     private readonly IDisposable _linesSubscription;
@@ -145,10 +151,8 @@ public class ConsoleViewModel : ViewModelBase
     public ObservableCollection<string> ConsoleLines { get; } = new();
 
     /// <summary>
-    /// The console log as one joined string, so the console renders as a single
-    /// selectable/copyable text blob (ioSender binds a read-only TextBox to its
-    /// ResponseLog via StringCollectionToTextConverter). Rebuilt on every line
-    /// change; the log is capped at 200 lines so the join stays cheap.
+    /// The console log as one joined string, used by "Copy all". Unlike the old
+    /// TextBox binding this is built on demand, not on every incoming line.
     /// </summary>
     public string ConsoleText => string.Join(Environment.NewLine, ConsoleLines);
 
@@ -161,11 +165,7 @@ public class ConsoleViewModel : ViewModelBase
         _localization = localization;
         _options = ConsoleSettingsStore.Load(settings.Global);
 
-        ClearCommand = new DelegateCommand(_ =>
-        {
-            ConsoleLines.Clear();
-            OnPropertyChanged(nameof(ConsoleText));
-        });
+        ClearCommand = new DelegateCommand(_ => ConsoleLines.Clear());
 
         // Raw controller output, before status parsing, so the console shows
         // exactly what the controller sent. UiThread.Post keeps the collection
@@ -180,6 +180,16 @@ public class ConsoleViewModel : ViewModelBase
     {
         get => _options.Verbose;
         set { if (_options.Verbose != value) { _options.Verbose = value; OnPropertyChanged(); Save(); } }
+    }
+
+    /// <summary>
+    /// Keep the newest output in view. Off lets the operator scroll back and read
+    /// while the controller keeps talking; the view only pins while this is true.
+    /// </summary>
+    public bool AutoScroll
+    {
+        get => _options.AutoScroll;
+        set { if (_options.AutoScroll != value) { _options.AutoScroll = value; OnPropertyChanged(); Save(); } }
     }
 
     /// <summary>Hide "<...>" status reports even in verbose mode.</summary>
@@ -203,10 +213,13 @@ public class ConsoleViewModel : ViewModelBase
         set { if (_options.FilterOk != value) { _options.FilterOk = value; OnPropertyChanged(); Save(); } }
     }
 
+    /// <summary>
+    /// Append one line to the history. The view owns presentation: it renders the
+    /// collection as a virtualized list and follows the end while Auto-scroll is on.
+    /// </summary>
     public void Log(string line)
     {
         ConsoleLines.Add(line);
-        OnPropertyChanged(nameof(ConsoleText));
     }
 
     private void OnLineReceived(string data)
@@ -259,14 +272,6 @@ public class ConsoleViewModel : ViewModelBase
             return;
 
         Log(line);
-        var trimmed = false;
-        while (ConsoleLines.Count > MaxLines)
-        {
-            ConsoleLines.RemoveAt(0);
-            trimmed = true;
-        }
-        if (trimmed)
-            OnPropertyChanged(nameof(ConsoleText));
     }
 
     private void Save()

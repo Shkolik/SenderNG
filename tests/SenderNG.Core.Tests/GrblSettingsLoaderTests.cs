@@ -193,6 +193,96 @@ public class GrblSettingsLoaderTests
     }
 
     [Fact]
+    public async Task GrblHAL_metadata_without_reboot_and_allowNull_still_parses()
+    {
+        // grblHAL 1.1f (Teensy 4.1) ends a $ES line after max: the reboot and
+        // allowNull fields are simply absent (8 fields, not 10). Rejecting those
+        // lines discarded every controller group id, so the settings fell back to
+        // the catalog group ids — which do not match this board's $EG tree
+        // (Stepper=27, Axis=29) — and the whole tree collapsed into "Ungrouped"
+        // while the real groups stayed empty.
+        var provider = new StubProvider
+        {
+            ValueLines = ["$0=10.0", "$1=25", "$5=7", "$10=4095", "$80=0.5", "$100=250.000", "$400=1"],
+            DetailLines =
+            [
+                "[SETTING:0|27|Step pulse time|microseconds|6|#0.0|2.0|]",
+                "[SETTING:5|3|Invert limit pins||4|||]",
+                "[SETTING:10|1|Status report options||1|Position in machine coordinate||]",
+                "[SETTING:80|8|Spindle P-gain||6|###0.000||]",
+                "[SETTING:100|30|X-axis travel resolution|step/mm|6|#####0.000||]",
+                "[SETTING:400|21|Encoder mode||3|Universal,Feed rate override||]",
+            ],
+            GroupLines =
+            [
+                "[SETTINGGROUP:1|0|General]",
+                "[SETTINGGROUP:3|0|Limits]",
+                "[SETTINGGROUP:20|0|Encoders]",
+                "[SETTINGGROUP:21|20|Encoder 0]",
+                "[SETTINGGROUP:27|0|Stepper]",
+                "[SETTINGGROUP:29|0|Axis]",
+                "[SETTINGGROUP:30|29|X-axis]",
+                "[SETTINGGROUP:31|29|Y-axis]",
+            ],
+        };
+
+        var snapshot = await new GrblSettingsLoader(provider, Loc).LoadAsync();
+
+        Assert.True(snapshot.MetadataFromController);
+
+        var s0 = snapshot.Settings.Single(s => s.Id == 0);
+        Assert.Equal("Step pulse time", s0.Name);
+        Assert.Equal(2.0, s0.Min);
+
+        var stepper = snapshot.TopGroups.Single(g => g.Id == 27);
+        Assert.Equal([0], stepper.Settings.Select(static s => s.Id));
+
+        var xAxis = snapshot.TopGroups.Single(g => g.Id == 29).Children.Single(g => g.Id == 30);
+        Assert.Equal([100], xAxis.Settings.Select(static s => s.Id));
+
+        var encoder = snapshot.TopGroups.Single(g => g.Id == 20).Children.Single(g => g.Id == 21);
+        Assert.Equal([400], encoder.Settings.Select(static s => s.Id));
+
+        // $EG omits group 8 although $ES references it; the catalog names it.
+        var closedLoop = snapshot.TopGroups.Single(g => g.Id == 8);
+        Assert.Equal("Spindle closed loop", closedLoop.Name);
+        Assert.Equal([80], closedLoop.Settings.Select(static s => s.Id));
+
+        // $1 has no $ES line, so it falls back to the catalog's group 35 — which does
+        // not exist on this board's tree. It must not fabricate a second "Stepper".
+        Assert.DoesNotContain(snapshot.TopGroups, static g => g.Id == 35);
+        Assert.Contains(snapshot.Settings.Single(s => s.Id == 1),
+            snapshot.TopGroups.Single(g => g.Name == "Ungrouped").Settings);
+    }
+
+    [Fact]
+    public async Task Groups_left_childless_by_the_empty_prune_are_dropped()
+    {
+        // Parent ids sort before child ids, so a single prune pass over id order
+        // visits the parent while it still has (empty) children and keeps it; the
+        // children are removed afterwards, leaving an empty group on screen. On the
+        // Teensy 4.1 this surfaced as empty "Axis" (29 with 30..34) and "Encoders"
+        // (20 with 21) nodes.
+        var provider = new StubProvider
+        {
+            ValueLines = ["$0=10.0"],
+            DetailLines = ["[SETTING:0|27|Step pulse time|microseconds|6|#0.0|2.0|]"],
+            GroupLines =
+            [
+                "[SETTINGGROUP:27|0|Stepper]",
+                "[SETTINGGROUP:40|0|Empty parent]",
+                "[SETTINGGROUP:41|40|Empty child]",
+                "[SETTINGGROUP:42|40|Empty child 2]",
+            ],
+        };
+
+        var snapshot = await new GrblSettingsLoader(provider, Loc).LoadAsync();
+
+        Assert.Equal([27], snapshot.TopGroups.Select(static g => g.Id));
+        Assert.DoesNotContain(snapshot.TopGroups, static g => g.Name == "Empty parent");
+    }
+
+    [Fact]
     public async Task Empty_groups_are_dropped_and_settings_are_ordered_by_id()
     {
         var provider = new StubProvider

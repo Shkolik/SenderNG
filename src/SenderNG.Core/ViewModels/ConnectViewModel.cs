@@ -246,7 +246,7 @@ public class ConnectViewModel : ViewModelBase, IClosableDialog, IDisposable
         : Resolve("connect.noPortsHint", "No serial ports found — plug in a controller and it will be detected automatically.");
 
     public string NetworkNote => NetworkEnabled
-        ? Resolve("connect.networkNote", "Connect to a grblHAL controller with Ethernet/WiFi (TCP). Example: 192.168.1.100:23")
+        ? Resolve("connect.networkNote", "Connect to a grblHAL controller with Ethernet/WiFi (TCP). Example: 192.168.5.1:23")
         : Resolve("connect.networkNoteDisabled", "Network connectivity is not enabled in settings (settings.json → NetworkAvailable).");
 
     /// <summary>Describes demo mode inside the Demo tab (the user must opt in knowingly).</summary>
@@ -335,7 +335,7 @@ public class ConnectViewModel : ViewModelBase, IClosableDialog, IDisposable
         _baudRate = BaudRates.Contains(savedBaud) ? savedBaud : 115200;
         _networkEndpoint = !string.IsNullOrWhiteSpace(profile.Connection.LastNetworkEndpoint)
             ? profile.Connection.LastNetworkEndpoint
-            : "192.168.1.100:23";
+            : "192.168.5.1:23"; // grblHAL factory network default
         _resetMode = ResetModeOptions.FirstOrDefault(
             r => r.Mode == profile.Connection.SerialResetMode, ResetModeOptions[0]).Mode;
         _demoAxes = Math.Clamp(profile.DemoAxes, DemoAxisOptions[0], DemoAxisOptions[^1]);

@@ -163,10 +163,16 @@ public class LocalizationServiceTests
 
         Assert.Equal("en", service.Locale);
         Assert.Equal(96, service.Settings.Count);
-        Assert.Equal(18, service.Groups.Count);
+        Assert.Equal(21, service.Groups.Count);
         // Root group + General + axis groups are all present.
         Assert.Contains(service.Groups.Values, g => g.Id == 0 && g.Name == "Root");
         Assert.Contains(service.Groups.Values, g => g.Id == 43 && g.ParentId == 42 && g.Name == "X-axis");
+        // Groups 4/7/8 are the standard grblHAL names for settings whose board
+        // omits the group from $EG (grblHAL 1.1f does this for dual axis and the
+        // spindle sync/closed-loop groups).
+        Assert.Contains(service.Groups.Values, g => g.Id == 4 && g.Name == "Dual axis");
+        Assert.Contains(service.Groups.Values, g => g.Id == 7 && g.Name == "Spindle sync");
+        Assert.Contains(service.Groups.Values, g => g.Id == 8 && g.Name == "Spindle closed loop");
     }
 
     [Fact]
@@ -466,7 +472,7 @@ public class DemoCatalogRoundTripTests
         var service = new DemoGrblService(new MachineProfile(), localization: TestLocalization.Locale);
         var lines = await service.GetSettingGroupLinesAsync();
 
-        Assert.Equal(18, lines.Count);
+        Assert.Equal(21, lines.Count);
         var parsed = lines.Select(GrblSettingsParser.ParseGroupLine).ToList();
         Assert.DoesNotContain(parsed, static g => g is null);
         Assert.Contains(parsed, static g => g!.Id == 0 && g.ParentId == 0 && g.Name == "Root");

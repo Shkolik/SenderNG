@@ -96,27 +96,35 @@ public sealed class GrblSettingsLoader
 
         // 3. Groups — $EG on grblHAL ENUMS boards, else the catalog's group tree.
         var groupLines = await _provider.GetSettingGroupLinesAsync();
-        var groups = groupLines.Count > 0
-            ? groupLines.Select(GrblSettingsParser.ParseGroupLine).Where(static g => g is not null).Cast<GrblSettingGroup>().ToList()
-            : CatalogGroups(_localization);
+        var wireGroups = groupLines
+            .Select(GrblSettingsParser.ParseGroupLine)
+            .Where(static g => g is not null)
+            .Cast<GrblSettingGroup>()
+            .ToList();
+        var groupsFromController = wireGroups.Count > 0;
+        var groups = groupsFromController ? wireGroups : CatalogGroups(_localization);
         // Defense in depth: a board replying garbage (e.g. classic grbl's "error:NN"
         // to the unsupported $EG) can leave zero parseable groups; falling back to the
         // catalog tree is always safe and keeps every setting on the HAL hierarchy.
         if (groups.Count == 0)
             groups = CatalogGroups(_localization);
 
-        // Localize display names once the source is settled: wire ($EG), demo and
-        // catalog groups all arrive with English names and all pass the same guard.
-        foreach (var group in groups)
-            _localization.ApplyGroupStrings(group);
-
         // 4. Merge values with metadata into the flat setting list.
         var settings = new List<GrblSetting>(values.Count);
+        var controllerGroupIds = new HashSet<int>();
         foreach (var (id, value) in values)
         {
-            var setting = metadata.TryGetValue(id, out var fromWire)
-                ? fromWire
-                : BuildFromCatalog(id, _localization);
+            GrblSetting? setting;
+            if (metadata.TryGetValue(id, out var fromWire))
+            {
+                setting = fromWire;
+                if (fromWire.GroupId > 0)
+                    controllerGroupIds.Add(fromWire.GroupId);
+            }
+            else
+            {
+                setting = BuildFromCatalog(id, _localization);
+            }
 
             if (setting is null)
             {
@@ -141,6 +149,35 @@ public sealed class GrblSettingsLoader
 
             settings.Add(setting);
         }
+
+        // A board can reference a group in its $ES metadata that it omits from $EG:
+        // grblHAL 1.1f leaves out Dual axis (4), Spindle sync (7) and Spindle closed
+        // loop (8) even though their settings exist. Those low ids are stable across
+        // grblHAL versions, so name them from the catalog rather than dumping the
+        // settings into "Ungrouped". Fill only controller-referenced ids: a setting
+        // built from the catalog carries a catalog group id that need not exist on
+        // this board (the 1.1f tree uses Stepper=27/Axis=29, the catalog 35/42).
+        if (groupsFromController)
+        {
+            var present = groups.Select(static g => g.Id).ToHashSet();
+            foreach (var groupId in controllerGroupIds.OrderBy(static id => id))
+            {
+                if (present.Contains(groupId) || !_localization.Groups.TryGetValue(groupId, out var definition))
+                    continue;
+                groups.Add(new GrblSettingGroup
+                {
+                    Id = definition.Id,
+                    ParentId = definition.ParentId,
+                    Name = definition.Name,
+                });
+                present.Add(groupId);
+            }
+        }
+
+        // Localize display names once the source is settled: wire ($EG), demo and
+        // catalog groups all arrive with English names and all pass the same guard.
+        foreach (var group in groups)
+            _localization.ApplyGroupStrings(group);
 
         // 5. Assemble the tree: drop groups with no settings and no children,
         //    order groups/settings by id, keep the Root group's children as the
@@ -214,19 +251,15 @@ public sealed class GrblSettingsLoader
                 parent.Children.Add(group);
         }
 
-        // Drop groups that are empty (no settings, no children) and collect the roots.
-        // Empties must also be removed from their parent's children list — they sort
-        // after the parent by id, so the parent was already kept.
+        // Drop groups that hold nothing anywhere in their subtree and collect the
+        // roots. This has to prune bottom-up: a parent sorts before its children, so
+        // a single pass over id order visits the parent while its (empty) children
+        // are still attached, keeps it, and then removes only the children — leaving
+        // an empty group in the tree. On the Teensy 4.1 that showed up as empty
+        // "Axis" (29 with 30..34) and "Encoders" (20 with 21) nodes.
         var roots = new List<GrblSettingGroup>();
         foreach (var group in byId.Values.OrderBy(static g => g.Id))
         {
-            if (group.Settings.Count == 0 && group.Children.Count == 0)
-            {
-                if (group.ParentId != 0 && byId.TryGetValue(group.ParentId, out var parent))
-                    parent.Children.Remove(group);
-                continue; // empty group — never shown
-            }
-
             if (group.ParentId == 0)
             {
                 if (group.Id != 0)
@@ -238,8 +271,20 @@ public sealed class GrblSettingsLoader
             }
         }
 
-        roots.Sort(static (a, b) => a.Id.CompareTo(b.Id));
+        roots = roots.Where(KeepBranch).OrderBy(static g => g.Id).ToList();
         return roots;
+    }
+
+    /// <summary>
+    /// True when the branch keeps at least one setting, after recursively removing
+    /// child groups that hold none. Child order is normalized to id order so the
+    /// tree does not depend on the order the wire (or catalog) delivered groups in.
+    /// </summary>
+    private static bool KeepBranch(GrblSettingGroup group)
+    {
+        group.Children.RemoveAll(static child => !KeepBranch(child));
+        group.Children.Sort(static (a, b) => a.Id.CompareTo(b.Id));
+        return group.Settings.Count > 0 || group.Children.Count > 0;
     }
 
     private const int SyntheticUngroupedId = -1;
