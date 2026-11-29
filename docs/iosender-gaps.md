@@ -44,7 +44,7 @@ closing cancels an active hold.
       `GrblViewModel.cs`); classic grbl leaves them untouched.
 - [x] **Connect dialog / port discovery polish** — a PortDialog-style `ConnectView`
       with three tabs (Serial: port list + refresh + baud + On-connect reset action,
-      grayed when no ports; Network: TCP endpoint, enabled only when settings allow
+      grayed when no ports; Network: raw TCP/WebSocket endpoint, enabled only when settings allow
       network connectivity; Demo: simulated controller with disclaimer, always
       available) replaces the old auto/first-port string path. The app starts
       disconnected (never in demo mode), opens the connect dialog right after
@@ -136,7 +136,8 @@ Many already exist; the gaps are listed per widget.
       probe for future edit/save work (no ioSender counterpart exists).
 - [x] Console (`Modules/Fixed/Console`) — renders the controller's raw output
       with ioSender console semantics: Verbose / Filter-out-realtime /
-      Show-all-realtime options (persisted), Clear button, 200-line cap, and
+      Show-all-realtime options (persisted), Clear button, unbounded virtualized
+      history (no line cap), and
       Always-scroll-to-end autoscroll (ioSender's TextBoxUtilities semantics,
       realized on the ScrollViewer's extent change so the pin lands after the
       new text is measured rather than one line behind). Demo
@@ -312,11 +313,24 @@ Many already exist; the gaps are listed per widget.
       becomes a core surface. The height map is small (one grid mesh) — engine
       choice stays interchangeable behind a thin interface; scope the renderer
       when this item is picked up.
-- [ ] **Probe-verification preflight** (`ProbeVerify` + `ConfigControl`
-      checkboxes) — "Manually validate probe is connected" and "Check probe
-      status before start (G59.3)" dialogs.
-- [ ] **Pre/post macros around probe runs** (`MacroDialog`, ioSender
-      `ProbingMacros`).
+- [x] **Probe-verification preflight** (`ProbeVerify` + `ConfigControl`
+      checkboxes) — **LANDED (2026-11-29):** per-profile
+      `ValidateProbeConnected` (assert the probe to close a modal verification
+      dialog; cancel aborts, continue-without-verification is explicit) and
+      `CheckProbeStatus` (refuse to start when the controller reports the probe
+      disconnected or already asserted). The verification is remembered for the
+      session (`ProbeVerified`); Demo skips the asserted check because its
+      simulated probe signal stays on after a touch. Checkboxes live in the
+      probing panel's "Probing safety" group; demo/headless coverage in
+      `ProbePreflightTests` + `ProbeViewFilterTests`.
+- [x] **Pre/post macros around probe runs** (`MacroDialog`, ioSender
+      `ProbingMacros`) — **LANDED (2026-11-29):** optional Core
+      `IMacroCatalog` exposed by the Macro module (only when it is present,
+      visible in the active profile and has runnable macros), with per-profile
+      Before/After selectors in a "Probe macros" group. Pre lines run before the
+      start position is captured; post lines only after the probe program
+      succeeds (a failed pre/probe skips cleanup). A hidden/absent Macro module
+      hides the selectors and runs nothing.
 - [ ] **Multi-probe selector** (`cbxProbe`) — physical probe vs toolsetter
       (tool table entry), drives which probe the generated program uses.
 - [x] **Preview of generated probe program** before running — every probing
@@ -434,7 +448,7 @@ Explicitly deferred per `docs/ROADMAP.md`. Tick when deliberately started.
 | FileActionControl | File → Open/Save/Close | P1: Save = picker pre-filled with current name (no implicit overwrite) |
 | StepperCalibrationWizard | `Settings-menu` stepper-calibration module | done (2026-09-19) |
 | GCodeViewer / RenderControl | `Modules/Plotter` plugin | done (2026-09-08) — flat quadrant views + iso loft, frontier coloring (P2); sibling `Modules/Plotter.GL` adds a 3D OpenGL orbit view (2026-10-08+, hidden by default). The per-plane axis mapping the plotter used to own is gone (2026-10-14): the machine profile declares the planes and the mapping follows from each axis's direction, so this no longer couples the plotter to the machine schema |
-| ProbeVerify / ConfigControl / MacroDialog | — | **missing** (P2) |
+| ProbeVerify / ConfigControl / MacroDialog | probing preflight (`ProbeVerifyViewModel`, `IMacroCatalog` selectors) | done (2026-11-29) — verification/status gates + optional pre/post macros from the Macro module |
 | SDCardView | — | deferred (P4) |
 | Camera | — | deferred (P4) |
 | Lathe wizards | — | deferred (P4) |

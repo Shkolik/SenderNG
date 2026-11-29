@@ -71,8 +71,8 @@ internal static class ProbingHotkeyProvider
                 scope: HotkeyScope.Module, moduleId: ModuleId),
             new CommandHotkeyAction(
                 "probe.connected", "Probe connected", "module.probing.hotkey.probe.connected",
-                () => { },
-                () => false,
+                () => Probe().VerifyProbeCommand.Execute(null),
+                () => Probe().VerifyProbeCommand.CanExecute(null),
                 scope: HotkeyScope.Module, moduleId: ModuleId),
         ];
     }

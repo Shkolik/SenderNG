@@ -42,7 +42,7 @@ namespace SenderNG.Modules.Probing.Tests;
 
 public class ProbingHotkeyProviderTests
 {
-    private static IReadOnlyList<IHotkeyAction> Make()
+    private static IReadOnlyList<IHotkeyAction> Make(IProbeVerificationPrompt? prompt = null)
     {
         var settings = new SettingsService(
             Path.Combine(Path.GetTempPath(), "senderng-probehotkey-" + Guid.NewGuid().ToString("N")));
@@ -50,6 +50,8 @@ public class ProbingHotkeyProviderTests
         services.AddSingleton(settings);
         services.AddSingleton(_ => new DemoGrblService(settings.Load()));
         services.AddSingleton<IGrblService>(sp => sp.GetRequiredService<DemoGrblService>());
+        if (prompt is not null)
+            services.AddSingleton(prompt);
         services.AddSingleton<ProbeViewModel>();
         return ProbingHotkeyProvider.Create(services.BuildServiceProvider());
     }
@@ -66,10 +68,26 @@ public class ProbingHotkeyProviderTests
     }
 
     [Fact]
-    public void Connected_action_is_gated_off()
+    public void Connected_action_opens_the_probe_verification()
     {
-        var actions = Make();
-        Assert.False(actions.Single(a => a.ActionId == "probe.connected").CanExecute());
+        var prompt = new FakePrompt();
+        var actions = Make(prompt);
+        var action = actions.Single(a => a.ActionId == "probe.connected");
+
+        Assert.True(action.CanExecute());
+        action.OnKeyDown();
+        Assert.Equal(1, prompt.Calls);
+    }
+
+    private sealed class FakePrompt : IProbeVerificationPrompt
+    {
+        public int Calls { get; private set; }
+
+        public Task<ProbeVerifyResult> VerifyAsync()
+        {
+            Calls++;
+            return Task.FromResult(ProbeVerifyResult.Cancelled);
+        }
     }
 
     [Fact]

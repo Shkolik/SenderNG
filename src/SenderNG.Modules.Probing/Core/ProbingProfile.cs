@@ -107,6 +107,26 @@ public class ProbingProfile : INotifyPropertyChanged
     /// <summary>Offsets are the horizontal thickness of a touch plate.</summary>
     public bool TouchPlateIsXY { get; set; }
 
+    /// <summary>
+    /// Ask the operator to assert the probe before a run, proving the input is
+    /// wired (ioSender's "Manually validate probe is connected"). The dialog
+    /// closes as soon as the controller reports the probe signal.
+    /// </summary>
+    public bool ValidateProbeConnected { get; set; }
+
+    /// <summary>
+    /// Refuse to start when the status report says the probe is disconnected
+    /// (or, outside Demo, already asserted). ioSender's "Check probe status
+    /// before start" — the probe must be released before probing begins.
+    /// </summary>
+    public bool CheckProbeStatus { get; set; } = true;
+
+    /// <summary>Macro module macro to run before the probe program ("" = none).</summary>
+    public string PreMacroName { get; set; } = string.Empty;
+
+    /// <summary>Macro module macro to run after a successful probe program ("" = none).</summary>
+    public string PostMacroName { get; set; } = string.Empty;
+
     /// <summary>A fresh profile seeded with ioSender's &lt;Default&gt; values.</summary>
     public static ProbingProfile CreateDefault() => new()
     {
@@ -125,5 +145,9 @@ public class ProbingProfile : INotifyPropertyChanged
         TouchPlateHeight = 1d,
         FixtureHeight = 1d,
         TouchPlateIsXY = false,
+        ValidateProbeConnected = false,
+        CheckProbeStatus = true,
+        PreMacroName = "",
+        PostMacroName = "",
     };
 }

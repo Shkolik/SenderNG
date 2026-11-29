@@ -39,6 +39,7 @@ using System.ComponentModel;
 using Avalonia.Controls;
 using CNC.Core.Abstractions;
 using CNC.Core.Services;
+using Signals = CNC.Core.Signals;
 using CNC.GCode;
 using Microsoft.Extensions.DependencyInjection;
 using SenderNG.Modules.Probing.Localization;
@@ -67,14 +68,30 @@ public class ProbeViewModel : ViewModelBase
     private readonly ILoadedProgramSource? _program;
     private ProbingProfileStore _store;
     private readonly ProbeRunner _runner;
+    private readonly IProbeVerificationPrompt? _verificationPrompt;
+    private readonly IMacroCatalog? _macroCatalog;
     private Dictionary<string, bool> _enabledTools;
     private CancellationTokenSource? _cts;
 
-    public ProbeViewModel(IGrblService grbl, SettingsService settings, IServiceProvider? services = null)
+    /// <summary>Session-scoped proof that the operator verified the probe; ioSender's ProbeVerified.</summary>
+    private bool _probeVerified;
+
+    /// <summary>True once the actual probe program (not a pre macro) has run in this session.</summary>
+    private bool _probeProgramRan;
+
+    /// <summary>False when any probe program run or the session failed — gates the post macro.</summary>
+    private bool _probeProgramSucceeded = true;
+
+    public ProbeViewModel(IGrblService grbl, SettingsService settings, IServiceProvider? services = null,
+        IProbeVerificationPrompt? verificationPrompt = null, IMacroCatalog? macroCatalog = null)
     {
         _grbl = grbl ?? throw new ArgumentNullException(nameof(grbl));
         _settingsService = settings ?? throw new ArgumentNullException(nameof(settings));
         _services = services;
+        _verificationPrompt = verificationPrompt
+            ?? services?.GetService(typeof(IProbeVerificationPrompt)) as IProbeVerificationPrompt;
+        _macroCatalog = macroCatalog
+            ?? services?.GetService(typeof(IMacroCatalog)) as IMacroCatalog;
         // The run-session flag arrives through the Core seam (this plugin never sees
         // the app's ProgramViewModel): probing injects its own moves, so it must not
         // run between program blocks — ioSender gates its wizard Start the same way.
@@ -89,6 +106,13 @@ public class ProbeViewModel : ViewModelBase
         // in-memory list is stale, so the store must not write it back.
         _store = new ProbingProfileStore(filePath, () => _settingsService.RestorePending);
         _runner = new ProbeRunner(grbl);
+
+        MacroChoices.Add(_noneMacro);
+        SelectedPreMacro = _noneMacro;
+        SelectedPostMacro = _noneMacro;
+        RefreshMacroChoices();
+        if (_macroCatalog is not null)
+            _macroCatalog.Changed += OnMacroCatalogChanged;
 
         foreach (var p in _store.Load().Profiles)
             Profiles.Add(p);
@@ -184,6 +208,9 @@ public class ProbeViewModel : ViewModelBase
         _runner = null!;
         _enabledTools = new Dictionary<string, bool>();
         NewProfileName = "Default";
+        MacroChoices.Add(_noneMacro);
+        SelectedPreMacro = _noneMacro;
+        SelectedPostMacro = _noneMacro;
         Profiles.Add(ProbingProfile.CreateDefault());
         WireCommands();
         ProbeEdge = Edge.AD;
@@ -212,6 +239,9 @@ public class ProbeViewModel : ViewModelBase
     {
         StartCommand = new DelegateCommand(_ => _ = StartAsync(), _ => !IsRunning && !IsJobRunning);
         StopCommand = new DelegateCommand(_ => Stop(), _ => IsRunning);
+        VerifyProbeCommand = new DelegateCommand(
+            _ => _ = VerifyProbeAsync(),
+            _ => !IsRunning && _verificationPrompt is not null);
         SelectToolCommand = new DelegateCommand(p =>
         {
             if (p is ProbingType t && IsToolEnabled(t))
@@ -266,6 +296,10 @@ public class ProbeViewModel : ViewModelBase
                 ProbeOffsetX = value.ProbeOffsetX;
                 ProbeOffsetY = value.ProbeOffsetY;
                 TouchPlateIsXY = value.TouchPlateIsXY;
+                ValidateProbeConnected = value.ValidateProbeConnected;
+                CheckProbeStatus = value.CheckProbeStatus;
+                SelectedPreMacro = FindMacro(value.PreMacroName);
+                SelectedPostMacro = FindMacro(value.PostMacroName);
                 NewProfileName = value.Name;
             }
         }
@@ -307,6 +341,10 @@ public class ProbeViewModel : ViewModelBase
         p.ProbeOffsetX = ProbeOffsetX;
         p.ProbeOffsetY = ProbeOffsetY;
         p.TouchPlateIsXY = TouchPlateIsXY;
+        p.ValidateProbeConnected = ValidateProbeConnected;
+        p.CheckProbeStatus = CheckProbeStatus;
+        p.PreMacroName = SelectedPreMacro?.Name ?? string.Empty;
+        p.PostMacroName = SelectedPostMacro?.Name ?? string.Empty;
         return p;
     }
 
@@ -364,6 +402,10 @@ public class ProbeViewModel : ViewModelBase
         to.ProbeOffsetX = from.ProbeOffsetX;
         to.ProbeOffsetY = from.ProbeOffsetY;
         to.TouchPlateIsXY = from.TouchPlateIsXY;
+        to.ValidateProbeConnected = from.ValidateProbeConnected;
+        to.CheckProbeStatus = from.CheckProbeStatus;
+        to.PreMacroName = from.PreMacroName;
+        to.PostMacroName = from.PostMacroName;
     }
 
     // --------------------------------------------------- shared probe settings
@@ -383,10 +425,102 @@ public class ProbeViewModel : ViewModelBase
     public double ProbeOffsetY { get => _probeOffsetY; set => SetField(ref _probeOffsetY, value); }
     public bool TouchPlateIsXY { get => _touchPlateIsXY; set => SetField(ref _touchPlateIsXY, value); }
 
+    /// <summary>Ask the operator to assert the probe before starting (manual connection check).</summary>
+    public bool ValidateProbeConnected
+    {
+        get => _validateProbeConnected;
+        set => SetField(ref _validateProbeConnected, value);
+    }
+
+    /// <summary>Refuse to start when the report says the probe is disconnected or already asserted.</summary>
+    public bool CheckProbeStatus
+    {
+        get => _checkProbeStatus;
+        set => SetField(ref _checkProbeStatus, value);
+    }
+
+    // ------------------------------------------------------ pre/post macros
+
+    /// <summary>Options for the "Before"/"After" macro selectors; first entry means none.</summary>
+    public ObservableCollection<ProbeMacroChoice> MacroChoices { get; } = [];
+
+    private readonly ProbeMacroChoice _noneMacro =
+        new("", LocText.Resolve("module.probing.macroNone", "None"));
+
+    private ProbeMacroChoice? _selectedPreMacro;
+    private ProbeMacroChoice? _selectedPostMacro;
+    private bool _hasMacros;
+
+    public ProbeMacroChoice? SelectedPreMacro
+    {
+        get => _selectedPreMacro;
+        set => SetField(ref _selectedPreMacro, value);
+    }
+
+    public ProbeMacroChoice? SelectedPostMacro
+    {
+        get => _selectedPostMacro;
+        set => SetField(ref _selectedPostMacro, value);
+    }
+
+    /// <summary>True when the Macro module is available and exposes at least one macro.</summary>
+    public bool HasMacros
+    {
+        get => _hasMacros;
+        private set => SetField(ref _hasMacros, value);
+    }
+
+    private void OnMacroCatalogChanged(object? sender, EventArgs e) =>
+        UiThread.Post(RefreshMacroChoices);
+
+    private void RefreshMacroChoices()
+    {
+        // Hidden/absent Macro module: keep the stored selection so re-showing
+        // the module does not silently erase the profile's pre/post choice.
+        if (_macroCatalog is not { IsAvailable: true })
+        {
+            HasMacros = false;
+            return;
+        }
+
+        var names = _macroCatalog.Macros
+            .Select(m => m.Name)
+            .Where(n => n.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var pre = SelectedPreMacro?.Name ?? string.Empty;
+        var post = SelectedPostMacro?.Name ?? string.Empty;
+
+        MacroChoices.Clear();
+        MacroChoices.Add(_noneMacro);
+        foreach (var name in names)
+            MacroChoices.Add(new ProbeMacroChoice(name, name));
+
+        SelectedPreMacro = FindMacro(pre);
+        SelectedPostMacro = FindMacro(post);
+        HasMacros = names.Count > 0;
+    }
+
+    private ProbeMacroChoice FindMacro(string? name) =>
+        string.IsNullOrEmpty(name)
+            ? _noneMacro
+            : MacroChoices.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase))
+              ?? _noneMacro;
+
+    private IReadOnlyList<string> MacroLines(ProbeMacroChoice? choice)
+    {
+        if (_macroCatalog is not { IsAvailable: true } || choice is null || choice.Name.Length == 0)
+            return [];
+
+        return _macroCatalog.Macros
+            .FirstOrDefault(m => string.Equals(m.Name, choice.Name, StringComparison.OrdinalIgnoreCase))
+            ?.Lines ?? [];
+    }
+
     private double _probeDiameter = 2d, _touchPlateHeight = 1d, _fixtureHeight = 1d, _rapidsFeedRate;
     private double _probeFeedRate = 100d, _latchFeedRate = 25d, _probeDistance = 10d, _latchDistance = 0.5d;
     private double _xyClearance = 5d, _offset = 5d, _depth = 3d, _probeOffsetX, _probeOffsetY;
-    private bool _touchPlateIsXY;
+    private bool _touchPlateIsXY, _validateProbeConnected, _checkProbeStatus = true;
 
     // ------------------------------------------------------------- tool strip
 
@@ -968,6 +1102,7 @@ public class ProbeViewModel : ViewModelBase
 
     public DelegateCommand StartCommand { get; private set; } = null!;
     public DelegateCommand StopCommand { get; private set; } = null!;
+    public DelegateCommand VerifyProbeCommand { get; private set; } = null!;
     public DelegateCommand HeightMapSaveCommand { get; private set; } = null!;
     public DelegateCommand HeightMapLoadCommand { get; private set; } = null!;
     public DelegateCommand HeightMapApplyCommand { get; private set; } = null!;
@@ -1015,6 +1150,9 @@ public class ProbeViewModel : ViewModelBase
             return;
         }
 
+        if (!await PreflightAsync())
+            return;
+
         _cts = new CancellationTokenSource();
         IsRunning = true;
         LastResult = string.Empty;
@@ -1026,12 +1164,29 @@ public class ProbeViewModel : ViewModelBase
         HasHeightMap = false;
         RaiseHeightMapChanged(null);
 
-        var start = CurrentPosition();
         var profile = Snapshot();
         var builder = new ProbeProgramBuilder(profile);
+        _probeProgramRan = false;
+        _probeProgramSucceeded = true;
 
         try
         {
+            // Pre macro runs before the start position is captured: a parking or
+            // spindle macro must be reflected in where the probe program begins.
+            var pre = MacroLines(SelectedPreMacro);
+            if (pre.Count > 0)
+            {
+                var preResult = await _runner.ExecuteAsync(pre, _cts.Token);
+                if (!preResult.Success)
+                {
+                    LastResult = LocText.Format(
+                        "module.probing.preMacroFailed", "Pre-probe macro failed: {0}", preResult.Error);
+                    return;
+                }
+            }
+
+            var start = CurrentPosition();
+
             switch (SelectedTool)
             {
                 case ProbingType.ToolLength:
@@ -1053,13 +1208,31 @@ public class ProbeViewModel : ViewModelBase
                     await RunHeightMapAsync(builder, start);
                     break;
             }
+
+            // Post macro only after the probe program itself succeeded. A failed
+            // pre/probe leaves the session alone (no cleanup moves on a fault).
+            if (_probeProgramRan && _probeProgramSucceeded)
+            {
+                var post = MacroLines(SelectedPostMacro);
+                if (post.Count > 0)
+                {
+                    var postResult = await _runner.ExecuteAsync(post, _cts.Token);
+                    if (!postResult.Success)
+                    {
+                        LastResult = LocText.Format(
+                            "module.probing.postMacroFailed", "Post-probe macro failed: {0}", postResult.Error);
+                    }
+                }
+            }
         }
         catch (OperationCanceledException)
         {
+            _probeProgramSucceeded = false;
             LastResult = LocText.Resolve("module.probing.cancelled", "Probing cancelled");
         }
         catch (Exception ex)
         {
+            _probeProgramSucceeded = false;
             LastResult = LocText.Format("module.probing.failed", "Probing failed: {0}", ex.Message);
         }
         finally
@@ -1068,6 +1241,77 @@ public class ProbeViewModel : ViewModelBase
             _cts?.Dispose();
             _cts = null;
         }
+    }
+
+    /// <summary>
+    /// Probe-safety gate before any probing program is sent:
+    /// <list type="bullet">
+    /// <item><c>CheckProbeStatus</c> refuses a run when the status report says the
+    /// probe is disconnected, or (outside Demo) already asserted.</item>
+    /// <item><c>ValidateProbeConnected</c> asks the operator to assert the probe so
+    /// the input is proven wired; cancel aborts the run, and the operator may
+    /// explicitly continue without verification.</item>
+    /// </list>
+    /// Demo skips the "already asserted" test: its simulated probe signal stays
+    /// on after a <c>G38</c> move, unlike a real probe released after the touch.
+    /// </summary>
+    /// <summary>Manual "probe connected" action (Alt+C): show the same verification dialog Start uses.</summary>
+    private async Task VerifyProbeAsync()
+    {
+        if (_verificationPrompt is null)
+            return;
+
+        var result = await _verificationPrompt.VerifyAsync();
+        if (result != ProbeVerifyResult.Cancelled)
+            _probeVerified = true;
+    }
+
+    internal async Task<bool> PreflightAsync()
+    {        var state = LatestState();
+        var demo = _grbl is DemoGrblService;
+        var asserted = state is not null && (state.Signals & Signals.Probe) != 0;
+
+        if (CheckProbeStatus && state is not null)
+        {
+            if ((state.Signals & Signals.ProbeDisconnected) != 0)
+            {
+                LastResult = LocText.Resolve(
+                    "module.probing.probeDisconnected", "Probe is not connected.");
+                return false;
+            }
+
+            if (asserted && !demo)
+            {
+                LastResult = LocText.Resolve(
+                    "module.probing.probeAsserted", "Probe is asserted - release it before starting.");
+                return false;
+            }
+        }
+
+        if (!ValidateProbeConnected || _probeVerified || asserted)
+            return true;
+
+        if (_verificationPrompt is null)
+        {
+            LastResult = LocText.Resolve(
+                "module.probing.probeVerifyUnavailable",
+                "Probe verification is unavailable - cannot start without it.");
+            return false;
+        }
+
+        var result = await _verificationPrompt.VerifyAsync();
+        if (result == ProbeVerifyResult.Cancelled)
+        {
+            LastResult = LocText.Resolve(
+                "module.probing.probeVerifyCancelled", "Probe verification cancelled.");
+            return false;
+        }
+
+        // Verified or explicitly continued: do not ask again this session
+        // (ioSender's ProbeVerified flag). A later disconnected report still
+        // aborts through CheckProbeStatus.
+        _probeVerified = true;
+        return true;
     }
 
     private void Stop() => _cts?.Cancel();
@@ -1103,7 +1347,9 @@ public class ProbeViewModel : ViewModelBase
 
     private async Task<ProbeRunResult> RunAsync(ProbeProgramBuilder builder)
     {
+        _probeProgramRan = true;
         var result = await _runner.ExecuteAsync(builder.Lines, _cts!.Token);
+        _probeProgramSucceeded &= result.Success;
         if (!result.Success)
             LastResult = LocText.Format("module.probing.failed", "Probing failed: {0}", result.Error);
         return result;

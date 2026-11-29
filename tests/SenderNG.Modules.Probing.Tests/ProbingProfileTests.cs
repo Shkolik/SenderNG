@@ -60,6 +60,10 @@ public class ProbingProfileTests
         Assert.Equal(1d, p.TouchPlateHeight);
         Assert.Equal(1d, p.FixtureHeight);
         Assert.False(p.TouchPlateIsXY);
+        Assert.False(p.ValidateProbeConnected);
+        Assert.True(p.CheckProbeStatus);
+        Assert.Equal(string.Empty, p.PreMacroName);
+        Assert.Equal(string.Empty, p.PostMacroName);
     }
 
     [Fact]
@@ -170,12 +174,16 @@ public class ProbingProfileStoreTests : IDisposable
         var profiles = store.Load();
         profiles.Add("v2", ProbingProfile.CreateDefault());
         profiles.Profiles[1].ProbeFeedRate = 300;
+        profiles.Profiles[1].PreMacroName = "Park";
+        profiles.Profiles[1].PostMacroName = "Clean";
 
         Assert.True(store.Save(profiles));
 
         var reloaded = new ProbingProfileStore(Path.Combine(_dir, "probing.json")).Load();
         Assert.Equal(2, reloaded.Profiles.Count);
         Assert.Equal(300d, reloaded.Profiles[1].ProbeFeedRate);
+        Assert.Equal("Park", reloaded.Profiles[1].PreMacroName);
+        Assert.Equal("Clean", reloaded.Profiles[1].PostMacroName);
         Assert.Equal(100d, reloaded.Profiles[0].ProbeFeedRate);
     }
 

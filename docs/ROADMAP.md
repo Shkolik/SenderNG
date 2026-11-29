@@ -44,8 +44,9 @@ network connectivity is available) and Demo (always available, with a disclaimer
 The app starts **disconnected** — it is never launched in demo mode — the connect
 dialog opens right after startup, and the UI shows an obvious "NOT CONNECTED"
 state until the user picks Serial / Network / Demo. Network plumbing is in:
-`TcpGrblTransport` (`IGrblTransport` over a TCP socket) drives the existing
-`RealGrblService`; `NetworkAvailable` / `NetworkEndpoint` settings gate the tab.
+`TcpGrblTransport` (raw TCP, `IGrblTransport`) and `WebSocketGrblTransport`
+(grblHAL WebSocket, `ws://`/`wss://`) driving the existing `RealGrblService`;
+`NetworkAvailable` / `LastNetworkEndpoint` settings gate and prefill the tab.
 
 ## Legacy emulator data source vs. modern WorkParameters snapshot — DONE
 

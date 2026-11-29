@@ -182,7 +182,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     <Grid ColumnDefinitions="Auto,Auto">
 
         <!-- ============================ Left: profiles + settings ============================ -->
-        <Grid Margin="6,4" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="2" MinWidth="200">
+        <Grid Margin="6,4" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="2" MinWidth="200">
 
             <!-- Profile selector (combo fills the line, ... opens the profile menu) -->
             <Grid Grid.Row="0" ColumnDefinitions="*,32">
@@ -293,6 +293,55 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                     <TextBlock Grid.Row="1" Grid.Column="6" Classes="unit" Text="{loc:Loc common.mm, DText='mm'}" />
                     <CheckBox Grid.Row="2" Grid.ColumnSpan="3" Content="{loc:Loc module.probing.isTouchPlate, DText='Is touch plate'}" FontSize="11" IsChecked="{Binding TouchPlateIsXY}" />
                 </Grid>
+            </Border>
+
+            <!-- Probe safety preflight -->
+            <Border Grid.Row="6" Classes="group">
+                <StackPanel Spacing="3">
+                    <TextBlock Text="{loc:Loc module.probing.safety, DText='Probing safety'}" FontWeight="SemiBold"
+                               FontSize="11" Margin="0,0,0,3" />
+                    <CheckBox Content="{loc:Loc module.probing.validateProbeConnected, DText='Manually validate probe is connected'}"
+                              IsChecked="{Binding ValidateProbeConnected, Mode=TwoWay}" FontSize="11"
+                              Tag="preflight.validate"
+                              ToolTip.Tip="{loc:Loc module.probing.validateProbeConnectedHint, DText='Shows a dialog that closes when the probe touches; cancel aborts the run, or continue without verification.'}" />
+                    <CheckBox Content="{loc:Loc module.probing.checkProbeStatus, DText='Check probe status before start'}"
+                              IsChecked="{Binding CheckProbeStatus, Mode=TwoWay}" FontSize="11"
+                              Tag="preflight.status"
+                              ToolTip.Tip="{loc:Loc module.probing.checkProbeStatusHint, DText='Refuse to start when the controller reports the probe disconnected or already asserted.'}" />
+                </StackPanel>
+            </Border>
+
+            <!-- Optional pre/post macros from the Macro module; hidden when that module is absent/hidden. -->
+            <Border Grid.Row="7" Classes="group" IsVisible="{Binding HasMacros}">
+                <StackPanel Spacing="3">
+                    <TextBlock Text="{loc:Loc module.probing.macros, DText='Probe macros'}" FontWeight="SemiBold"
+                               FontSize="11" Margin="0,0,0,3"
+                               ToolTip.Tip="{loc:Loc module.probing.macrosHint, DText='Runs the selected Macro module macro before/after the probing program.'}" />
+                    <Grid ColumnDefinitions="64,*" RowDefinitions="Auto,Auto" RowSpacing="3">
+                        <TextBlock Grid.Row="0" Classes="fld" Text="{loc:Loc module.probing.preMacro, DText='Before:'}" />
+                        <ComboBox Grid.Row="0" Grid.Column="1" Height="24" MinHeight="24" CornerRadius="0"
+                                  BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" FontSize="11"
+                                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                  ItemsSource="{Binding MacroChoices}" SelectedItem="{Binding SelectedPreMacro, Mode=TwoWay}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ProbeMacroChoice">
+                                    <TextBlock Text="{Binding Label}" FontSize="11" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <TextBlock Grid.Row="1" Classes="fld" Text="{loc:Loc module.probing.postMacro, DText='After:'}" />
+                        <ComboBox Grid.Row="1" Grid.Column="1" Height="24" MinHeight="24" CornerRadius="0"
+                                  BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" FontSize="11"
+                                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                  ItemsSource="{Binding MacroChoices}" SelectedItem="{Binding SelectedPostMacro, Mode=TwoWay}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ProbeMacroChoice">
+                                    <TextBlock Text="{Binding Label}" FontSize="11" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </Grid>
+                </StackPanel>
             </Border>
         </Grid>
 

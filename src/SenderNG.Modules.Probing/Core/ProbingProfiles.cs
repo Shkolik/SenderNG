@@ -67,6 +67,10 @@ public class ProbingProfiles
             TouchPlateHeight = data.TouchPlateHeight,
             TouchPlateIsXY = data.TouchPlateIsXY,
             FixtureHeight = data.FixtureHeight,
+            ValidateProbeConnected = data.ValidateProbeConnected,
+            CheckProbeStatus = data.CheckProbeStatus,
+            PreMacroName = data.PreMacroName,
+            PostMacroName = data.PostMacroName,
         };
         Profiles.Add(profile);
         return profile;
@@ -91,6 +95,10 @@ public class ProbingProfiles
         profile.TouchPlateHeight = data.TouchPlateHeight;
         profile.TouchPlateIsXY = data.TouchPlateIsXY;
         profile.FixtureHeight = data.FixtureHeight;
+        profile.ValidateProbeConnected = data.ValidateProbeConnected;
+        profile.CheckProbeStatus = data.CheckProbeStatus;
+        profile.PreMacroName = data.PreMacroName;
+        profile.PostMacroName = data.PostMacroName;
     }
 
     /// <summary>Deletes a profile; the last remaining profile is never removed.</summary>

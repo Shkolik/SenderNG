@@ -37,8 +37,10 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Themes.Fluent;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using SenderNG.Modules.Plugins;
+using SenderNG.Modules.Probing.Core;
 
 [assembly: AvaloniaTestApplication(typeof(SenderNG.Modules.Probing.Tests.ProbeHeadlessApp))]
 
@@ -94,6 +96,29 @@ public class ProbeViewFilterTests
         box.CaretIndex = 0;
         box.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = "6" });
         Assert.Equal("6", box.Text);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Preflight_checkboxes_bind_to_the_view_model()
+    {
+        var vm = ProbeViewModel.CreateDesignInstance(ProbingType.ToolLength);
+        vm.CheckProbeStatus = false;
+        var view = new ProbeView { DataContext = vm };
+        var window = new Window { Content = view };
+        window.Show();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick(16);
+
+        var boxes = window.GetVisualDescendants().OfType<CheckBox>().ToList();
+        var validate = boxes.Single(c => (string?)c.Tag == "preflight.validate");
+        var status = boxes.Single(c => (string?)c.Tag == "preflight.status");
+
+        validate.IsChecked = true;
+        status.IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(vm.ValidateProbeConnected);
+        Assert.True(vm.CheckProbeStatus);
         window.Close();
     }
 }

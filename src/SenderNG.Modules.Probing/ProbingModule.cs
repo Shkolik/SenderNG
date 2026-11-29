@@ -126,6 +126,7 @@ public class ProbingModule : IModule, IModuleSettingsProvider, ILocalizedModule,
     public void RegisterServices(IServiceCollection services)
     {
         services.AddSingleton<ProbeRunner>();
+        services.AddSingleton<IProbeVerificationPrompt, ProbeVerificationPrompt>();
         services.AddSingleton<ProbeViewModel>();
         services.AddSingleton<IHeightMapSource>(this);
         services.AddSingleton<IProfileCompanionSuffixes>(this);

@@ -64,7 +64,8 @@ public class MacroModule : IModule, ILocalizedModule
 
 
     public void RegisterServices(IServiceCollection services) =>
-        services.AddSingleton<MacroViewModel>();
+        services.AddSingleton<MacroViewModel>()
+            .AddSingleton<IMacroCatalog, MacroCatalog>();
 
 
     public object CreateViewModel(IServiceProvider serviceProvider) =>
