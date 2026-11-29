@@ -107,6 +107,11 @@ public class ThemeShellHeadlessTests
         var statusText = window.FindControl<TextBlock>("StatusBarText")!;
         Assert.Equal(ThemeTestHost.ColorOf(theme, variant, "Sender.Text.Secondary"),
             ((ISolidColorBrush)statusText.Foreground!).Color);
+
+        // JogStep is Auto, not a fixed 95 px slot: localized labels such as
+        // "Шаг перемещения: 1" must not be trimmed.
+        var statusGrid = window.FindControl<Grid>("StatusBarGrid")!;
+        Assert.Equal(GridUnitType.Auto, statusGrid.ColumnDefinitions[3].Width.GridUnitType);
     }
 
     private static async Task Pump()

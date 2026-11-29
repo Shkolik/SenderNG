@@ -454,15 +454,15 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         </Border>
 
         <!-- Row3: StatusBar (ioSender layout: Blocks | Message | RunTime | JogStep).
-             Fixed-width slots so Block/RunTime/JogStep changes never shift the
-             other texts; the star column is Message, absorbing the slack. -->
+             Blocks/RunTime keep fixed slots; JogStep is Auto so a longer localized
+             label fits, and the star Message column absorbs the difference. -->
         <Border x:Name="StatusBar" Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="4"
                 Background="{DynamicResource Sender.Bg.Chrome}" BorderBrush="{DynamicResource Sender.Border}" BorderThickness="0,1,0,0" Padding="4,2" HorizontalAlignment="Stretch">
-            <Grid ColumnDefinitions="110,*,110,95">
+            <Grid x:Name="StatusBarGrid" ColumnDefinitions="110,*,110,Auto">
                 <TextBlock Grid.Column="0" Text="{Binding StatusBarBlocks}" FontSize="10" Foreground="{DynamicResource Sender.Text.Secondary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                 <TextBlock x:Name="StatusBarText" Grid.Column="1" Text="{Binding Message}" FontSize="10" Foreground="{DynamicResource Sender.Text.Secondary}" VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" />
                 <TextBlock Grid.Column="2" Text="{Binding RunTime}" FontSize="10" Foreground="{DynamicResource Sender.Text.Secondary}" VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" />
-                <TextBlock Grid.Column="3" Text="{Binding StatusBarJogStep}" FontSize="10" Foreground="{DynamicResource Sender.Text.Secondary}" VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="3" Text="{Binding StatusBarJogStep}" MinWidth="95" FontSize="10" Foreground="{DynamicResource Sender.Text.Secondary}" VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" />
             </Grid>
         </Border>
 
