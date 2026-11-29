@@ -47,9 +47,15 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="13" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
             <Button Content="{loc:Loc module.probing.probeVerifyContinue, DText='Continue without verification'}"
-                    Command="{Binding ContinueCommand}" Padding="10,4" CornerRadius="0" />
+                    Command="{Binding ContinueCommand}" Padding="10,4" Height="28" MinHeight="28" CornerRadius="0"
+                    Background="{DynamicResource Sender.Bg.Button}"
+                    Foreground="{DynamicResource Sender.Text.OnButton}"
+                    BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" />
             <Button Content="{loc:Loc module.probing.probeVerifyCancel, DText='Cancel'}"
-                    Command="{Binding CancelCommand}" IsCancel="True" Padding="10,4" CornerRadius="0" />
+                    Command="{Binding CancelCommand}" IsCancel="True" Padding="10,4" Height="28" MinHeight="28" CornerRadius="0"
+                    Background="{DynamicResource Sender.Bg.Button}"
+                    Foreground="{DynamicResource Sender.Text.OnButton}"
+                    BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" />
         </StackPanel>
     </StackPanel>
 </UserControl>
