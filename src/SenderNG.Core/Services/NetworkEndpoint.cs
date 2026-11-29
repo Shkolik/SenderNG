@@ -1,5 +1,5 @@
 /*
- * NetworkEndpoint.cs - parse grblHAL network targets (telnet or WebSocket)
+ * NetworkEndpoint.cs - parse grblHAL network targets (raw TCP or WebSocket)
  */
 
 /*
@@ -39,8 +39,8 @@ namespace CNC.Core.Services;
 /// <summary>How to reach a grblHAL network controller.</summary>
 public enum NetworkTransport
 {
-    /// <summary>Raw TCP socket speaking the grbl line protocol (telnet, default port 23).</summary>
-    Telnet,
+    /// <summary>Raw TCP socket speaking the grbl line protocol (default port 23).</summary>
+    RawTcp,
 
     /// <summary>WebSocket carrying grbl frames (ws:// default port 80, wss:// 443).</summary>
     WebSocket,
@@ -49,27 +49,27 @@ public enum NetworkTransport
 /// <summary>
 /// Parses and formats grblHAL network endpoints. The transport is carried by the
 /// endpoint itself, matching ioSender's saved-port format: <c>ws://host:port</c>
-/// (or <c>wss://</c>) selects WebSocket, anything else is telnet. This keeps
+/// (or <c>wss://</c>) selects WebSocket, anything else is raw TCP. This keeps
 /// profiles and the "last successful endpoint" self-describing with no extra
 /// settings field.
 /// </summary>
 public static class NetworkEndpoint
 {
-    public const int TelnetDefaultPort = 23;
+    public const int RawTcpDefaultPort = 23;
     public const int WebSocketDefaultPort = 80;
     public const int SecureWebSocketDefaultPort = 443;
 
     /// <summary>
-    /// Parse a telnet or WebSocket target. WebSocket targets must carry an
-    /// explicit <c>ws://</c>/<c>wss://</c> scheme; a bare host defaults to telnet.
+    /// Parse a raw TCP or WebSocket target. WebSocket targets must carry an
+    /// explicit <c>ws://</c>/<c>wss://</c> scheme; a bare host defaults to raw TCP.
     /// </summary>
     public static bool TryParse(string? target, out NetworkTransport transport,
         out string host, out int port, out bool secure)
     {
-        transport = NetworkTransport.Telnet;
+        transport = NetworkTransport.RawTcp;
         secure = false;
         host = string.Empty;
-        port = TelnetDefaultPort;
+        port = RawTcpDefaultPort;
 
         var t = target?.Trim() ?? string.Empty;
         if (t.StartsWith("ws://", StringComparison.OrdinalIgnoreCase))
@@ -84,7 +84,7 @@ public static class NetworkEndpoint
             return TryParseHostPort(TrimTrailingSlash(t[6..]), SecureWebSocketDefaultPort, out host, out port);
         }
 
-        return TryParseHostPort(t, TelnetDefaultPort, out host, out port);
+        return TryParseHostPort(t, RawTcpDefaultPort, out host, out port);
     }
 
     /// <summary>Parse "host[:port]" ("host" alone defaults to <paramref name="defaultPort"/>). IPv6 hosts must be bracketed.</summary>
@@ -127,7 +127,7 @@ public static class NetworkEndpoint
     public static string Format(NetworkTransport transport, string host, int port, bool secure = false)
     {
         var h = host.Contains(':') ? $"[{host}]" : host;
-        if (transport == NetworkTransport.Telnet)
+        if (transport == NetworkTransport.RawTcp)
             return $"{h}:{port}";
         return $"{(secure ? "wss" : "ws")}://{h}:{port}";
     }

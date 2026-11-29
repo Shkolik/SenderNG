@@ -42,7 +42,7 @@ namespace CNC.Core.Services;
 
 /// <summary>
 /// <see cref="IGrblTransport"/> over a WebSocket, for grblHAL boards flashed with
-/// the WebSocket plugin and no telnet listener. The target is
+/// the WebSocket plugin and no TCP listener. The target is
 /// <c>ws://host[:port]</c> or <c>wss://host[:port]</c> (defaults 80/443); the
 /// transport is selected by the scheme in <see cref="NetworkEndpoint"/>.
 /// <para>
@@ -64,7 +64,7 @@ public sealed class WebSocketGrblTransport : IGrblTransport, IPortPresenceCheck
     /// <summary>A WebSocket open never resets the controller (no DTR line).</summary>
     public bool ResetsOnOpen => false;
 
-    /// <summary>Parse a WebSocket target; telnet endpoints (no scheme) are rejected here.</summary>
+    /// <summary>Parse a WebSocket target; raw TCP endpoints (no scheme) are rejected here.</summary>
     public static bool TryParseEndpoint(string? target, out Uri uri)
     {
         uri = null!;

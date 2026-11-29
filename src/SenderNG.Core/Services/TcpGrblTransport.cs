@@ -42,7 +42,7 @@ namespace CNC.Core.Services;
 /// <see cref="IGrblTransport"/> over a plain TCP socket, for grblHAL boards with
 /// an Ethernet/WiFi interface (the controller listens on a TCP port and answers
 /// the same grbl line protocol with '\n' line endings). The target is a
-/// "host:port" string ("host" alone defaults to port 23 / telnet). Read is
+/// "host:port" string ("host" alone defaults to port 23). Read is
 /// line-buffered so status reports and command replies flow through
 /// <see cref="RealGrblService"/> unchanged.
 /// </summary>

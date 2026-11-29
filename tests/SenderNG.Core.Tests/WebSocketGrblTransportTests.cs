@@ -74,7 +74,7 @@ public class WebSocketGrblTransportTests
     }
 
     [Fact]
-    public async Task Telnet_endpoint_is_rejected()
+    public async Task RawTcp_endpoint_is_rejected()
     {
         using var transport = new WebSocketGrblTransport();
 

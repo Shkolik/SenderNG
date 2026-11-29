@@ -2147,7 +2147,7 @@ public class MainViewModel : ViewModelBase, IDisposable
     /// <summary>
     /// Connect the network service to a grblHAL endpoint. The scheme selects the
     /// transport: <c>ws://</c>/<c>wss://</c> is WebSocket, a bare host:port is
-    /// telnet (grblHAL boards may be flashed with only one of the two).
+    /// raw TCP (grblHAL boards may be flashed with only one of the two).
     /// </summary>
     private async Task ConnectNetworkAsync(string? endpoint)
     {

@@ -293,7 +293,7 @@ public class ConnectViewModel : ViewModelBase, IClosableDialog, IDisposable
         : Resolve("connect.noPortsHint", "No serial ports found — plug in a controller and it will be detected automatically.");
 
     public string NetworkNote => NetworkEnabled
-        ? Resolve("connect.networkNote", "Connect to a grblHAL controller over Ethernet/WiFi. Telnet: 192.168.5.1:23 · WebSocket: ws://192.168.5.1:80")
+        ? Resolve("connect.networkNote", "Connect to a grblHAL controller over Ethernet/WiFi. TCP: 192.168.5.1:23 · WebSocket: ws://192.168.5.1:80")
         : Resolve("connect.networkNoteDisabled", "Network connectivity is not enabled in settings (settings.json → NetworkAvailable).");
 
     /// <summary>Describes demo mode inside the Demo tab (the user must opt in knowingly).</summary>
@@ -362,20 +362,20 @@ public class ConnectViewModel : ViewModelBase, IClosableDialog, IDisposable
 
         if (webSocket)
         {
-            var targetPort = port == CNC.Core.Services.NetworkEndpoint.TelnetDefaultPort
+            var targetPort = port == CNC.Core.Services.NetworkEndpoint.RawTcpDefaultPort
                 ? CNC.Core.Services.NetworkEndpoint.WebSocketDefaultPort
                 : port;
             return CNC.Core.Services.NetworkEndpoint.Format(
                 CNC.Core.Services.NetworkTransport.WebSocket, host, targetPort);
         }
 
-        var telnetPort = port == (secure
+        var tcpPort = port == (secure
             ? CNC.Core.Services.NetworkEndpoint.SecureWebSocketDefaultPort
             : CNC.Core.Services.NetworkEndpoint.WebSocketDefaultPort)
-            ? CNC.Core.Services.NetworkEndpoint.TelnetDefaultPort
+            ? CNC.Core.Services.NetworkEndpoint.RawTcpDefaultPort
             : port;
         return CNC.Core.Services.NetworkEndpoint.Format(
-            CNC.Core.Services.NetworkTransport.Telnet, host, telnetPort);
+            CNC.Core.Services.NetworkTransport.RawTcp, host, tcpPort);
     }
 
     /// <summary>The user's choice (valid only after Connect closes true).</summary>

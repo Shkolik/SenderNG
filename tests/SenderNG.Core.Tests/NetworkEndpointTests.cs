@@ -1,5 +1,5 @@
 /*
- * NetworkEndpointTests.cs - telnet/WebSocket endpoint parsing
+ * NetworkEndpointTests.cs - raw TCP/WebSocket endpoint parsing
  */
 
 /*
@@ -47,11 +47,11 @@ public class NetworkEndpointTests
     [InlineData("cnc.local:5000", "cnc.local", 5000)]
     [InlineData("[::1]:23", "::1", 23)]
     [InlineData("[::1]", "::1", 23)]
-    public void Telnet_targets_parse_with_port_23_default(
+    public void RawTcp_targets_parse_with_port_23_default(
         string target, string host, int port)
     {
         Assert.True(NetworkEndpoint.TryParse(target, out var transport, out var h, out var p, out var secure));
-        Assert.Equal(NetworkTransport.Telnet, transport);
+        Assert.Equal(NetworkTransport.RawTcp, transport);
         Assert.Equal(host, h);
         Assert.Equal(port, p);
         Assert.False(secure);
@@ -93,7 +93,7 @@ public class NetworkEndpointTests
     public void Format_roundtrips_both_transports()
     {
         Assert.Equal("192.168.5.1:23",
-            NetworkEndpoint.Format(NetworkTransport.Telnet, "192.168.5.1", 23));
+            NetworkEndpoint.Format(NetworkTransport.RawTcp, "192.168.5.1", 23));
         Assert.Equal("ws://192.168.5.1:80",
             NetworkEndpoint.Format(NetworkTransport.WebSocket, "192.168.5.1", 80));
         Assert.Equal("wss://[::1]:443",

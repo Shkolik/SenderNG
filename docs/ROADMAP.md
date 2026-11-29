@@ -224,9 +224,6 @@ set was checked for parity defaults before finalizing.
   + controller `[AXS:]` letters).
   Continuous jog (hold-to-jog: velocity-based `$J=` + stop-on-release 0x85)
   is implemented (2026-09-17).
-- Telnet / WebSocket transports: `TcpGrblTransport` covers plain TCP and
-  `WebSocketGrblTransport` covers grblHAL WebSocket-only firmware
-  (`ws://`/`wss://`); telnet option negotiation is still not implemented.
 - **Camera** — deferred indefinitely: no planned in-app value. If ever
   wanted, it comes as a 3rd-party plugin; the old plan's libs
   (OpenCvSharp / DirectShow / V4L2 capture) live here in the decision tree

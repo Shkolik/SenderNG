@@ -40,5 +40,5 @@ Guidance for AI agents (and human contributors) making changes to SenderNG. This
 
 ## Verification limits
 
-- Hardware-dependent paths (serial, Ethernet/Telnet/WebSocket, machine control) can't be fully exercised by unit tests. State what was and wasn't verified.
+- Hardware-dependent paths (serial, Ethernet raw TCP/WebSocket, machine control) can't be fully exercised by unit tests. State what was and wasn't verified.
 - For UI-only changes, say so and describe how you validated the behavior when automated tests don't apply.

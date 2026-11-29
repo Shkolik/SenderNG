@@ -146,7 +146,7 @@ SenderNG speaks the grbl / grblHAL protocol:
 
 Limitations:
 
-- TCP is a raw stream: no telnet option negotiation. WebSocket requires the controller's WebSocket service (grblHAL boards flashed without telnet).
+- TCP is a raw socket carrying the grbl line protocol (default port 23). WebSocket requires the controller's WebSocket service (grblHAL boards compiled without the TCP service).
 - The app shows as many axes as the firmware reports; producing multi-axis G-code is CAM's scope.
 - Machine kinematics are profile-declared: each profile declares its planes and axis roles (linear/rotary, direction, sign, optional CAM alias) and the app resolves them against the controller's reported `[AXS:]` letters for the jog layout, plotter, outline and DRO. Limits: the 3D world mapping assumes Width → X, Length → Y, Height → Z, so a sideways or gantry-rotated frame cannot be expressed yet; a controller with remapped letters is unit-tested only, not bench-verified; a rotary axis's pivot is stored but not yet used by a view.
 - Camera support is deferred indefinitely (if ever, as a 3rd-party plugin).
