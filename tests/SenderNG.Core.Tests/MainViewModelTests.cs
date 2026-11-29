@@ -235,6 +235,8 @@ public class MainViewModelTests
     {
         var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         listener.Start();
+        using var serverCts = new CancellationTokenSource();
+        var server = RunFakeGrblServerAsync(listener, serverCts.Token);
         try
         {
             var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
@@ -259,8 +261,72 @@ public class MainViewModelTests
         }
         finally
         {
+            serverCts.Cancel();
             listener.Stop();
+            await server;
         }
+    }
+
+    /// <summary>
+    /// Minimal grbl-over-TCP responder: answers the connect handshake ($I/$#/$G
+    /// and any command with "ok") and the realtime '?' poll, so a network connect
+    /// completes exactly as it does against a controller. A socket that accepts
+    /// but never speaks is now a failed connection, so tests must answer.
+    /// </summary>
+    private static async Task RunFakeGrblServerAsync(
+        System.Net.Sockets.TcpListener listener, CancellationToken ct)
+    {
+        try
+        {
+            using var client = await listener.AcceptTcpClientAsync(ct);
+            using var stream = client.GetStream();
+            var pending = new List<byte>();
+            var buffer = new byte[256];
+            while (!ct.IsCancellationRequested)
+            {
+                var read = await stream.ReadAsync(buffer, ct);
+                if (read == 0)
+                    return;
+
+                for (var i = 0; i < read; i++)
+                {
+                    var b = buffer[i];
+                    if (b == (byte)'?')
+                    {
+                        await WriteAsync(stream, "<Idle|MPos:0,0,0|FS:0,0>\n", ct);
+                        continue;
+                    }
+
+                    if (b == (byte)'\n')
+                    {
+                        var line = System.Text.Encoding.ASCII.GetString(pending.ToArray()).TrimEnd('\r');
+                        pending.Clear();
+                        var reply = line switch
+                        {
+                            "$I" => "[VER:1.1f.20230820:]\n[OPT:V,15,128]\nok\n",
+                            "$G" => "[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F0 S0]\nok\n",
+                            "$#" => "[G54:0,0,0]\nok\n",
+                            _ => "ok\n",
+                        };
+                        await WriteAsync(stream, reply, ct);
+                        continue;
+                    }
+
+                    pending.Add(b);
+                }
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (IOException) { }
+        catch (System.Net.Sockets.SocketException) { }
+        catch (ObjectDisposedException) { }
+    }
+
+    private static async Task WriteAsync(
+        System.Net.Sockets.NetworkStream stream, string text, CancellationToken ct)
+    {
+        var bytes = System.Text.Encoding.ASCII.GetBytes(text);
+        await stream.WriteAsync(bytes, ct);
     }
 
     private sealed class StubDialogService : IDialogService
@@ -331,7 +397,11 @@ public class MainViewModelTests
         var vm = new MainViewModel(new RealGrblService(), settings, MakeProvider(settings));
 
         vm.ConnectCommand.Execute(null);
-        await Task.Yield();
+        // Connects are async now (the serial open is off-loaded so it cannot freeze
+        // the UI): wait for the failed attempt instead of assuming it ran inline.
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!vm.Status.StartsWith("Connection failed", StringComparison.Ordinal) && DateTime.UtcNow < deadline)
+            await Task.Delay(10);
 
         var saved = new SettingsService(settings.SettingsDir).Load();
         Assert.Empty(saved.Connection.LastSerialPort);
@@ -346,7 +416,9 @@ public class MainViewModelTests
         var vm = new MainViewModel(new RealGrblService(), settings, MakeProvider(settings));
 
         vm.ConnectCommand.Execute(null);
-        await Task.Yield();
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!vm.Status.StartsWith("Connection failed", StringComparison.Ordinal) && DateTime.UtcNow < deadline)
+            await Task.Delay(10);
 
         Assert.StartsWith("Connection failed", vm.Status);
     }

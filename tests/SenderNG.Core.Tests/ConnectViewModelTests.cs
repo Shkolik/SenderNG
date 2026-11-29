@@ -274,6 +274,89 @@ public class ConnectViewModelTests
     }
 
     [Fact]
+    public async Task Connect_reports_a_host_failure_and_keeps_the_dialog_open()
+    {
+        var vm = new ConnectViewModel(SettingsWith("COM3"), Global(), new StubComPorts(["COM3"]),
+            connect: _ => Task.FromResult<string?>("No controller answered."));
+
+        bool? result = null;
+        vm.CloseRequested += (_, r) => result = r;
+        vm.ConnectCommand.Execute(null);
+        await Task.Yield();
+
+        Assert.Null(result); // the dialog must stay open on failure
+        Assert.True(vm.HasError);
+        Assert.Equal("No controller answered.", vm.ErrorMessage);
+        Assert.False(vm.IsConnecting);
+        Assert.True(vm.ConnectCommand.CanExecute(null)); // retry is possible
+    }
+
+    [Fact]
+    public async Task Successful_host_connect_closes_with_the_result()
+    {
+        var vm = new ConnectViewModel(SettingsWith("COM3"), Global(), new StubComPorts(["COM3"]),
+            connect: _ => Task.FromResult<string?>(null));
+
+        bool? result = null;
+        vm.CloseRequested += (_, r) => result = r;
+        vm.ConnectCommand.Execute(null);
+        await Task.Yield();
+
+        Assert.True(result);
+        Assert.Equal(ConnectMode.Serial, vm.Result!.Mode);
+        Assert.Equal("COM3", vm.Result.Port);
+        Assert.False(vm.HasError);
+    }
+
+    [Fact]
+    public async Task Connecting_locks_the_footer_until_the_attempt_finishes()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var vm = new ConnectViewModel(SettingsWith("COM3"), Global(), new StubComPorts(["COM3"]),
+            connect: _ =>
+            {
+                started.TrySetResult();
+                return release.Task;
+            });
+
+        var closed = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.CloseRequested += (_, r) => closed.TrySetResult(r);
+
+        vm.ConnectCommand.Execute(null);
+        await started.Task;
+
+        Assert.True(vm.IsConnecting);
+        Assert.False(vm.ConnectCommand.CanExecute(null));
+        Assert.False(vm.CancelCommand.CanExecute(null));
+        Assert.Equal("Connecting…", vm.ConnectButtonLabel);
+        Assert.False(closed.Task.IsCompleted);
+
+        release.SetResult(null);
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (vm.IsConnecting && DateTime.UtcNow < deadline)
+            await Task.Delay(10);
+
+        Assert.True(closed.Task.IsCompleted);
+        Assert.True(await closed.Task.WaitAsync(TimeSpan.FromSeconds(1)));
+        Assert.False(vm.IsConnecting);
+        Assert.NotNull(vm.Result);
+    }
+
+    [Fact]
+    public async Task Editing_the_target_clears_the_previous_error()
+    {
+        var vm = new ConnectViewModel(SettingsWith("COM3"), Global(), new StubComPorts(["COM3"]),
+            connect: _ => Task.FromResult<string?>("nope"));
+        vm.ConnectCommand.Execute(null);
+        await Task.Yield();
+        Assert.True(vm.HasError);
+
+        vm.SelectedIndex = (int)ConnectMode.Demo;
+        Assert.False(vm.HasError);
+    }
+
+    [Fact]
     public void Demo_tab_always_available_and_connectable()
     {
         var settings = SettingsWith();

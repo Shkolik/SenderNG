@@ -96,6 +96,15 @@ public sealed class TcpGrblTransport : IGrblTransport, IPortPresenceCheck
     }
 
     public void Open(string target, int baudRate, ConnectResetMode resetMode = ConnectResetMode.None)
+        => OpenAsync(target, baudRate, resetMode).GetAwaiter().GetResult();
+
+    /// <summary>
+    /// Connect without blocking the caller: the OS connect can take seconds on a
+    /// dead address, and the previous <c>Wait(5s)</c> froze the UI thread for the
+    /// whole window. Bounded at five seconds; cancellation/timeout surfaces as a
+    /// descriptive <see cref="TimeoutException"/>.
+    /// </summary>
+    public async Task OpenAsync(string target, int baudRate, ConnectResetMode resetMode = ConnectResetMode.None)
     {
         // Reset mode is serial-only; a network console has no DTR/RTS line.
         _ = resetMode;
@@ -105,16 +114,23 @@ public sealed class TcpGrblTransport : IGrblTransport, IPortPresenceCheck
             throw new ArgumentException($"Invalid network endpoint: '{target}'. Expected host or host:port.", nameof(target));
 
         var client = new TcpClient();
-        // Bound the blocking connect so a dead address can't freeze the UI for
-        // the OS's default (~21s) timeout. IGrblTransport.Open is synchronous;
-        // a fully async transport is future work.
-        var connect = client.ConnectAsync(host, port);
-        if (!connect.Wait(TimeSpan.FromSeconds(5)))
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try
+        {
+            // Bound the connect so a dead address can't hold the caller (the UI
+            // thread) for the OS's default ~21s timeout.
+            await client.ConnectAsync(host, port, timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
         {
             client.Dispose();
             throw new TimeoutException($"Connection to {target} timed out.");
         }
-        connect.GetAwaiter().GetResult();
+        catch
+        {
+            client.Dispose();
+            throw;
+        }
 
         _client = client;
         _stream = client.GetStream();

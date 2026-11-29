@@ -68,12 +68,8 @@ public sealed class SerialGrblTransport : IGrblTransport, IPortPresenceCheck
     /// </summary>
     public bool ResetsOnOpen => true;
 
-    public void Open(string target, int baudRate, ConnectResetMode resetMode = ConnectResetMode.None)
-    {
-        if (_port is not null)
-            _port.Dispose();
-
-        _port = new SerialPort(target, baudRate > 0 ? baudRate : DefaultBaudRate, Parity.None, 8, StopBits.One)
+    private static SerialPort CreatePort(string target, int baudRate) =>
+        new(target, baudRate > 0 ? baudRate : DefaultBaudRate, Parity.None, 8, StopBits.One)
         {
             // ReadExisting never throws a timeout exception (it returns whatever
             // is buffered), so no ReadTimeout is needed on the read path. Writes
@@ -87,13 +83,62 @@ public sealed class SerialGrblTransport : IGrblTransport, IPortPresenceCheck
             //     on hardware: status reports start flowing only once DTR is high.
             DtrEnable = true,
         };
-        _port.Open();
+
+    public void Open(string target, int baudRate, ConnectResetMode resetMode = ConnectResetMode.None)
+    {
+        if (_port is not null)
+            _port.Dispose();
+
+        var port = CreatePort(target, baudRate);
+        port.Open();
+        _port = port;
 
         // The "On connect" reset action is an explicit pulse after open
         // (SerialStream.cs connect code): Toggle DTR low ~5 ms then high again;
         // Toggle RTS asserts and stays asserted (ioSender semantics).
         ApplyResetMode(resetMode);
 
+        _line.Clear();
+    }
+
+    /// <summary>
+    /// Open without blocking the caller: <see cref="SerialPort.Open"/> is
+    /// synchronous and Bluetooth SPP can stall it for a long time even though the
+    /// port enumerates. Bounded at five seconds; a port that cannot open in that
+    /// window is reported as a failed connect. If the driver eventually completes
+    /// the open after the timeout, the abandoned port is disposed.
+    /// </summary>
+    public async Task OpenAsync(string target, int baudRate, ConnectResetMode resetMode = ConnectResetMode.None)
+    {
+        if (_port is not null)
+        {
+            try { _port.Dispose(); } catch { /* best effort */ }
+            _port = null;
+        }
+        _line.Clear();
+
+        var port = CreatePort(target, baudRate);
+        var open = Task.Run(port.Open);
+        try
+        {
+            await open.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            _ = open.ContinueWith(
+                _ => { try { port.Dispose(); } catch { /* best effort */ } },
+                TaskScheduler.Default);
+            throw new TimeoutException(
+                $"Opening {target} timed out. Check that the device is connected and the port is not in use.");
+        }
+        catch
+        {
+            try { port.Dispose(); } catch { /* best effort */ }
+            throw;
+        }
+
+        _port = port;
+        ApplyResetMode(resetMode);
         _line.Clear();
     }
 
@@ -134,17 +179,41 @@ public sealed class SerialGrblTransport : IGrblTransport, IPortPresenceCheck
         _line.Clear();
     }
 
-    public Task WriteLineAsync(string line)
+    /// <summary>
+    /// Write one line. Off-loaded and bounded because a driver write can block far
+    /// longer than <see cref="SerialPort.WriteTimeout"/> (observed on Bluetooth SPP:
+    /// the write never returned, freezing the UI thread and the connect attempt).
+    /// A write that cannot complete in two seconds is a dead link: the port is
+    /// abandoned and a timeout is surfaced to the caller.
+    /// </summary>
+    public async Task WriteLineAsync(string line)
     {
         var port = _port;
         if (port is not { IsOpen: true })
             throw new InvalidOperationException("Not connected.");
 
-        // SerialPort is not thread-safe against our own background reader, but
-        // grbl treats writes as atomic line frames and the port buffers bytes, so
-        // WriteLine is synchronous enough here. SerialPort has no async write API.
-        port.WriteLine(line);
-        return Task.CompletedTask;
+        var write = Task.Run(() => port.WriteLine(line));
+        try
+        {
+            await write.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // Never wait on the driver: detach the port and let the blocked write
+            // finish on the pool thread, then close the port there.
+            if (ReferenceEquals(_port, port))
+                _port = null;
+            _line.Clear();
+            _ = write.ContinueWith(
+                _ =>
+                {
+                    try { port.Close(); } catch { /* best effort */ }
+                    try { port.Dispose(); } catch { /* best effort */ }
+                },
+                TaskScheduler.Default);
+            throw new TimeoutException(
+                $"Timed out writing to {port.PortName}. Check the connection.");
+        }
     }
 
     public void WriteByte(byte b)

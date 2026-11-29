@@ -229,6 +229,28 @@ public class RealGrblServiceTests
     }
 
     [Fact]
+    [Trait("Category", "Timing")]
+    public async Task Connect_to_a_silent_non_resetting_transport_fails_fast()
+    {
+        // A TCP socket can accept a connection with no controller behind it (wrong
+        // address/port, controller in DHCP mode). The non-resetting transport gets a
+        // short handshake budget, then the connect must fail and tear down instead of
+        // reporting a dead-but-"connected" session.
+        var transport = new FakeGrblTransport { AutoReply = false, AutoReplyConnectHandshake = false };
+        using var svc = new RealGrblService(transport);
+
+        var started = DateTime.UtcNow;
+        var ex = await Assert.ThrowsAsync<TimeoutException>(() => svc.ConnectAsync("silent"));
+        var elapsed = DateTime.UtcNow - started;
+
+        Assert.Contains("No response from the controller", ex.Message);
+        Assert.False(svc.IsConnected);
+        // Two 1.5 s exchange windows + back-offs. Generous bound: this asserts
+        // "fast", not an exact budget (the CI gate excludes Timing tests).
+        Assert.True(elapsed < TimeSpan.FromSeconds(15), $"silent connect took {elapsed}");
+    }
+
+    [Fact]
     public async Task SendProgramLineAsync_returns_the_reply_without_suspending_the_poll()
     {
         var transport = new FakeGrblTransport();

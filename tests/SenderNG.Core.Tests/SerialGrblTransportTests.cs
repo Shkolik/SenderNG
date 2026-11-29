@@ -142,6 +142,17 @@ public class SerialGrblTransportTests
     }
 
     [Fact]
+    public async Task OpenAsync_with_an_impossible_target_fails_and_leaves_transport_closed()
+    {
+        // The async path is what RealGrblService uses now: it must fail the same way
+        // (bounded, never a half-open transport) without blocking the caller.
+        using var transport = new SerialGrblTransport();
+
+        await Assert.ThrowsAnyAsync<Exception>(() => transport.OpenAsync("com4096_ngc", 115200));
+        Assert.False(transport.IsOpen, "a failed OpenAsync must not report a connected transport");
+    }
+
+    [Fact]
     public void IsPortPresent_is_false_after_failed_open()
     {
         using var transport = new SerialGrblTransport();

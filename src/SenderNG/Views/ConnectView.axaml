@@ -45,7 +45,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     <Border Width="360" Padding="10" Background="{DynamicResource Sender.Bg.Window}">
         <StackPanel Spacing="6">
 
-            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding ProfileSelectorVisible}">
+            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding ProfileSelectorVisible}"
+                        IsEnabled="{Binding !IsConnecting}">
                 <TextBlock Text="{loc:Loc connect.profile}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" />
                 <ComboBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile, Mode=TwoWay}"
                           FontSize="12" Height="24" HorizontalAlignment="Stretch" CornerRadius="0"
@@ -67,6 +68,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                  so switching to the shorter Network/Demo tabs doesn't make the
                  dialog jump; it can still grow if content needs more room. -->
             <TabControl SelectedIndex="{Binding SelectedIndex, Mode=TwoWay}"
+                        IsEnabled="{Binding !IsConnecting}"
                         CornerRadius="0" Background="{DynamicResource Sender.Bg.Panel}"
                         BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" MinHeight="200">
 
@@ -162,8 +164,20 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                 </TabItem>
             </TabControl>
 
+            <!-- Why the last attempt failed. The dialog stays open so the operator
+                 can correct the port/address and retry instead of guessing from the
+                 status bar after the window has already closed. -->
+            <Border IsVisible="{Binding HasError}"
+                    Background="{DynamicResource Sender.Warn.Bg}"
+                    BorderBrush="{DynamicResource Sender.Warn.Border}"
+                    BorderThickness="1" CornerRadius="0" Padding="8,6">
+                <TextBlock Text="{Binding ErrorMessage}" FontSize="11" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Sender.Warn.Text}" />
+            </Border>
+
             <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0,8,0,0">
                 <Button Content="{Binding ConnectButtonLabel}" Command="{Binding ConnectCommand}"
+                        IsDefault="True"
                         Height="26" MinHeight="26" CornerRadius="0" FontSize="11"
                         Background="{DynamicResource Sender.Bg.Button}" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1"
                         Padding="12,0" VerticalContentAlignment="Center" />

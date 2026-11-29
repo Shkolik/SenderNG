@@ -90,6 +90,7 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
     // thread, read by AwaitWaiterAsync — Volatile access keeps both cheap.
     private long _lastLineReceivedTicks;
     private static readonly TimeSpan LivenessTick = TimeSpan.FromMilliseconds(200);
+    private static readonly TimeSpan HandshakeRetryDelay = TimeSpan.FromMilliseconds(500);
 
     public bool IsConnected { get; private set; }
 
@@ -219,9 +220,12 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
                 return;
         }
 
-        _transport.Open(port, BaudRate, SerialResetMode);
+        await _transport.OpenAsync(port, BaudRate, SerialResetMode);
         _connectionTarget = port;
         IsConnected = true;
+        // Fresh session: never carry the previous board's capabilities into a new
+        // handshake (a silent target would otherwise look like the old controller).
+        Capabilities = ControllerCapabilities.Unknown;
         ConnectionChanged?.Invoke(this, EventArgs.Empty);
 
         // Capture the session in a local before handing it to the pool: the
@@ -245,20 +249,30 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         await StartPolling(port);
         StartHealthWatch();
 
-        // Identify the controller so UI can adapt to its capabilities. Non-fatal:
-        // a controller that ignores $I (or answers slowly) still connects and polls.
-        // Retry: a freshly booted board (right after a re-plug or an On-connect DTR
-        // reset) can drop the first $I while its UART/boot banner settles — that left
-        // the DRO at the default 3 axes until a later reconnect. Each attempt is a
-        // fresh exchange; the loop stops as soon as the board identifies itself. The
-        // window is generous (~20s worst case) because a DTR pulse hard-resets the
-        // board, which can take several seconds to boot and answer.
+        // Identify the controller so UI can adapt to its capabilities. A controller
+        // that answers $I is connected; one that never identifies itself within the
+        // window below is treated as a failed connection (a port can open with no
+        // controller behind it). Retry: a freshly booted board (right after a re-plug
+        // or an On-connect DTR reset) can drop the first $I while its UART/boot banner
+        // settles — that left the DRO at the default 3 axes until a later reconnect.
+        // Each attempt is a fresh exchange; the loop stops as soon as the board
+        // identifies itself. A DTR-reset board gets a bounded boot window (10 s); a
+        // transport that does not reset (TCP) has no boot to wait for and gets 4 s.
+        // Silence after the window is a failed connect below, not a dead-but-
+        // "connected" session.
+        var handshakeDeadline = DateTime.UtcNow.AddSeconds(_transport.ResetsOnOpen ? 10 : 4);
+        var sawInfoLines = false;
         try
         {
-            for (var attempt = 0; attempt < 10 && !_cts.IsCancellationRequested; attempt++)
+            while (DateTime.UtcNow < handshakeDeadline && !_cts.IsCancellationRequested)
             {
                 var infoLines = await GetInfoLinesAsync(port);
-                Capabilities = ControllerInfoParser.ParseInfo(infoLines);
+                sawInfoLines |= infoLines.Count > 0;
+                // Keep the best identification seen across attempts: a board that
+                // answers the first $I and then falls silent must not be downgraded
+                // to Unknown by the empty retry.
+                if (infoLines.Count > 0)
+                    Capabilities = ControllerInfoParser.ParseInfo(infoLines);
                 // A boot banner alone ("Grbl 1.1h ['$' for help]") is not a complete
                 // handshake: the DTR-at-open reset reboots Arduino-style boards, and
                 // a $I sent while the UART is still initializing is dropped. The
@@ -268,7 +282,13 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
                 if (Capabilities.IsKnown &&
                     infoLines.Any(l => l.StartsWith('[') && !l.StartsWith("[MSG:")))
                     break;
-                await Task.Delay(500, _cts.Token);
+
+                var remaining = handshakeDeadline - DateTime.UtcNow;
+                if (remaining <= TimeSpan.Zero)
+                    break;
+                await Task.Delay(
+                    remaining < HandshakeRetryDelay ? remaining : HandshakeRetryDelay,
+                    _cts.Token);
             }
         }
         catch (OperationCanceledException)
@@ -279,6 +299,20 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         catch
         {
             Capabilities = ControllerCapabilities.Unknown;
+        }
+
+        // A connection can open without a controller behind it: a Bluetooth COM port
+        // with no device, the wrong baud rate, or a TCP endpoint that accepts the
+        // socket but speaks nothing (wrong address/port, controller in DHCP mode).
+        // Nothing identified itself, so tear the session down and report a failed
+        // connect instead of leaving a dead "connected" UI. The two-second write
+        // bound in the serial transport keeps this path short.
+        if (!sawInfoLines && !Capabilities.IsKnown)
+        {
+            Disconnect();
+            throw new TimeoutException(_transport.ResetsOnOpen
+                ? $"No response from the controller at '{port}'. Check the port, the baud rate and that the board is running grbl."
+                : $"No response from the controller at '{port}'. Check the address and port, and whether the controller is configured for Static IP.");
         }
 
         // ioSender's connect sequence follows $I with a $# (NGC work parameters)

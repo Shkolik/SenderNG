@@ -77,6 +77,7 @@ public class ConnectViewModel : ViewModelBase, IClosableDialog, IDisposable
     private readonly IComPortService? _ports;
     private readonly System.Action<System.Action>? _ui;
     private readonly LocalizationService? _localization;
+    private readonly Func<ConnectResult, Task<string?>>? _connect;
     private MachineProfile _profile;
     private IReadOnlyList<MachineProfile> _allProfiles;
     private ProfileRow? _selectedProfile;
@@ -87,16 +88,25 @@ public class ConnectViewModel : ViewModelBase, IClosableDialog, IDisposable
     private string _networkEndpoint = string.Empty;
     private int _demoAxes = 3;
     private int _selectedIndex;
+    private bool _isConnecting;
+    private string? _errorMessage;
 
     public event EventHandler<bool>? CloseRequested;
 
+    /// <param name="connect">
+    /// Performs the actual connection for the chosen result and returns a
+    /// user-facing error message, or null on success. When null (unit tests and
+    /// headless hosts without a controller) the dialog closes as soon as Connect
+    /// is pressed, preserving the old behavior. The host supplies it so the dialog
+    /// can stay open while connecting and report a failure without closing.
+    /// </param>
     /// <param name="ui">
     /// Optional marshaller that runs an action on the UI thread. When absent
     /// (e.g. unit tests, headless) the auto-refresh applies directly.
     /// </param>
     public ConnectViewModel(MachineProfile profile, GlobalSettings global, IComPortService? comPorts = null,
         System.Action<System.Action>? ui = null, LocalizationService? localization = null,
-        IEnumerable<MachineProfile>? profiles = null)
+        IEnumerable<MachineProfile>? profiles = null, Func<ConnectResult, Task<string?>>? connect = null)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(global);
@@ -105,6 +115,7 @@ public class ConnectViewModel : ViewModelBase, IClosableDialog, IDisposable
         _ports = comPorts;
         _ui = ui;
         _localization = localization ?? LocalizationService.Current;
+        _connect = connect;
 
         ResetModeOptions =
         [
@@ -117,8 +128,8 @@ public class ConnectViewModel : ViewModelBase, IClosableDialog, IDisposable
         Profiles = _allProfiles.Select(p => new ProfileRow(p.Id, p.Name, p.MachineTypeId)).ToList();
         _selectedProfile = Profiles.FirstOrDefault(p => p.Id == profile.Id) ?? Profiles[0];
 
-        ConnectCommand = new DelegateCommand(_ => Connect(), _ => CanConnect);
-        CancelCommand = new DelegateCommand(_ => RequestClose(false));
+        ConnectCommand = new DelegateCommand(_ => _ = ConnectAsync(), _ => CanConnect);
+        CancelCommand = new DelegateCommand(_ => RequestClose(false), _ => !IsConnecting);
 
         ApplyPrefill(_profile);
 
@@ -163,6 +174,40 @@ public class ConnectViewModel : ViewModelBase, IClosableDialog, IDisposable
 
     public DelegateCommand CancelCommand { get; }
 
+    /// <summary>True while the host's connect attempt is in flight: both footer buttons are locked.</summary>
+    public bool IsConnecting
+    {
+        get => _isConnecting;
+        private set
+        {
+            if (!SetField(ref _isConnecting, value))
+                return;
+            OnPropertyChanged(nameof(ConnectButtonLabel));
+            RaiseCanConnectChanged();
+            (CancelCommand as DelegateCommand)?.RaiseCanExecuteChanged();
+        }
+    }
+
+    /// <summary>
+    /// Why the last connect attempt failed. Shown inline so the dialog can stay
+    /// open with the user's port/address still filled in for a retry.
+    /// </summary>
+    public string? ErrorMessage
+    {
+        get => _errorMessage;
+        private set
+        {
+            if (!SetField(ref _errorMessage, value))
+                return;
+            OnPropertyChanged(nameof(HasError));
+        }
+    }
+
+    public bool HasError => !string.IsNullOrEmpty(_errorMessage);
+
+    /// <summary>Clear a stale failure as soon as the user edits the target.</summary>
+    private void ClearError() => ErrorMessage = null;
+
     public string SelectedPort
     {
         get => _selectedPort;
@@ -170,6 +215,7 @@ public class ConnectViewModel : ViewModelBase, IClosableDialog, IDisposable
         {
             if (SetField(ref _selectedPort, value ?? string.Empty))
             {
+                ClearError();
                 OnPropertyChanged(nameof(SelectedPortEntry));
                 RaiseCanConnectChanged();
             }
@@ -202,6 +248,7 @@ public class ConnectViewModel : ViewModelBase, IClosableDialog, IDisposable
         {
             if (SetField(ref _selectedIndex, Math.Clamp(value, 0, 2)))
             {
+                ClearError();
                 OnPropertyChanged(nameof(SelectedTab));
                 OnPropertyChanged(nameof(ConnectButtonLabel));
                 RaiseCanConnectChanged();
@@ -263,9 +310,11 @@ public class ConnectViewModel : ViewModelBase, IClosableDialog, IDisposable
         set => SetField(ref _demoAxes, value);
     }
 
-    public string ConnectButtonLabel => SelectedTab == ConnectMode.Demo
-        ? Resolve("connect.startDemo", "Start demo")
-        : Resolve("connect.connect", "Connect");
+    public string ConnectButtonLabel => IsConnecting
+        ? Resolve("connect.connecting", "Connecting…")
+        : SelectedTab == ConnectMode.Demo
+            ? Resolve("connect.startDemo", "Start demo")
+            : Resolve("connect.connect", "Connect");
 
     /// <summary>Dialog window title, resolved through the active locale (the
     /// About dialog's <c>about.title</c> pattern); English fallback.</summary>
@@ -277,7 +326,10 @@ public class ConnectViewModel : ViewModelBase, IClosableDialog, IDisposable
         set
         {
             if (SetField(ref _networkEndpoint, value ?? string.Empty))
+            {
+                ClearError();
                 RaiseCanConnectChanged();
+            }
         }
     }
 
@@ -293,38 +345,72 @@ public class ConnectViewModel : ViewModelBase, IClosableDialog, IDisposable
     /// <summary>Which network endpoint the user selected (valid only after Connect closes true).</summary>
     public string ResultEndpoint => Result?.Endpoint ?? string.Empty;
 
-    private bool CanConnect => SelectedTab switch
+    private bool CanConnect => !IsConnecting && (SelectedTab switch
     {
         ConnectMode.Serial => !string.IsNullOrEmpty(SelectedPort),
         ConnectMode.Network => TcpGrblTransport.TryParseEndpoint(NetworkEndpoint, out _, out _),
         _ => true,
-    };
+    });
 
     private void RaiseCanConnectChanged() =>
         (ConnectCommand as DelegateCommand)?.RaiseCanExecuteChanged();
 
-    private void Connect()
+    /// <summary>
+    /// Try the chosen target through the host callback. The dialog closes only when
+    /// the host reports success; a failure keeps it open with the reason inline so
+    /// the operator can fix the port/address and retry. Without a host callback
+    /// (tests / headless) the selection is returned immediately, as before.
+    /// </summary>
+    private async Task ConnectAsync()
     {
         if (!CanConnect)
             return;
 
-        switch (SelectedTab)
+        ErrorMessage = null;
+        var choice = BuildResult();
+
+        if (_connect is null)
         {
-            case ConnectMode.Serial:
-                Result = new ConnectResult(ConnectMode.Serial, SelectedPort, BaudRate, null, SelectedResetMode, _profile.Id);
-                break;
-            case ConnectMode.Network:
-                Result = new ConnectResult(ConnectMode.Network, null, 0, NetworkEndpoint?.Trim(), ProfileId: _profile.Id);
-                break;
-            default:
-                Result = new ConnectResult(ConnectMode.Demo, null, 0, null, ProfileId: _profile.Id, DemoAxes: DemoAxes);
-                break;
+            Result = choice;
+            RequestClose(true);
+            return;
         }
 
-        // Persistence of the last successful connection happens in the caller
-        // (MainViewModel) only after the connect actually succeeds.
-        RequestClose(true);
+        IsConnecting = true;
+        try
+        {
+            var error = await _connect(choice);
+            if (error is null)
+            {
+                // Persistence of the last successful connection happens in the
+                // caller, after it has verified the controller actually answered.
+                Result = choice;
+                RequestClose(true);
+                return;
+            }
+
+            ErrorMessage = error;
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = string.Format(
+                Resolve("app.msg.connectFailed", "Connection failed: {0}"), ex.Message);
+        }
+        finally
+        {
+            IsConnecting = false;
+        }
     }
+
+    private ConnectResult BuildResult() => SelectedTab switch
+    {
+        ConnectMode.Serial => new ConnectResult(
+            ConnectMode.Serial, SelectedPort, BaudRate, null, SelectedResetMode, _profile.Id),
+        ConnectMode.Network => new ConnectResult(
+            ConnectMode.Network, null, 0, NetworkEndpoint?.Trim(), ProfileId: _profile.Id),
+        _ => new ConnectResult(
+            ConnectMode.Demo, null, 0, null, ProfileId: _profile.Id, DemoAxes: DemoAxes),
+    };
 
     private void ApplyPrefill(MachineProfile profile)
     {

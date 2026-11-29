@@ -1981,8 +1981,10 @@ public class MainViewModel : ViewModelBase, IDisposable
 
     /// <summary>
     /// Opens the connect dialog (Serial / Network / Demo tabs) and, on confirm,
-    /// switches the app to the chosen controller mode. When dialog infra is
-    /// unavailable (unit tests) it falls back to the persisted port directly.
+    /// switches the app to the chosen controller mode. The attempt runs inside the
+    /// dialog: it closes only after a controller actually answered, and stays open
+    /// with the error visible when it did not. When dialog infra is unavailable
+    /// (unit tests) it falls back to the persisted port directly.
     /// </summary>
     private async Task ConnectWithDialogAsync()
     {
@@ -1990,13 +1992,22 @@ public class MainViewModel : ViewModelBase, IDisposable
         // to the persisted port (no auto/first-port magic - that moved into ConnectViewModel).
         if (_dialogs is null)
         {
-            await ConnectToAsync(_settingsService.Load().Connection.SerialPort);
+            var persisted = _settingsService.Load();
+            var port = persisted.Connection.SerialPort;
+            await ConnectToAsync(port);
+            if (Grbl.IsConnected)
+            {
+                PersistLastConnection(new CNC.Core.ViewModels.ConnectResult(
+                    CNC.Core.ViewModels.ConnectMode.Serial, port, 0, null,
+                    persisted.Connection.SerialResetMode));
+            }
             return;
         }
 
         var profile = _settingsService.Load();
         var vm = new CNC.Core.ViewModels.ConnectViewModel(profile, _settingsService.Global, _comPorts, UiThread.Post,
-            localization: _localization, profiles: _settingsService.AllProfiles());
+            localization: _localization, profiles: _settingsService.AllProfiles(),
+            connect: TryConnectFromDialogAsync);
         // No fixed size: the dialog grows/shrinks with its tab content.
         var result = await _dialogs.ShowDialogAsync(vm.Title, vm);
         if (result != true)
@@ -2004,15 +2015,88 @@ public class MainViewModel : ViewModelBase, IDisposable
             Status = LocText.Resolve("app.msg.connectCancelled", "Connect cancelled");
             return;
         }
+        // Success was handled inside TryConnectFromDialogAsync: the profile was
+        // activated, the status set, and the working endpoint persisted.
+    }
 
-        var choice = vm.Result
-            ?? new CNC.Core.ViewModels.ConnectResult(vm.ResultPort is { Length: > 0 }
-                    ? CNC.Core.ViewModels.ConnectMode.Serial
-                    : CNC.Core.ViewModels.ConnectMode.Demo,
-                vm.ResultPort, vm.ResultBaudRate, null);
-        if (choice.ProfileId is { Length: > 0 } pid && pid != profile.Id)
-            _settingsService.Activate(pid);
-        await ApplyConnectionAsync(choice);
+    /// <summary>
+    /// One connect attempt for the dialog. Returns a user-facing error when the
+    /// attempt failed — the dialog then stays open so the operator can see why and
+    /// correct the port/address. Null means the controller answered and the app is
+    /// connected. A transport that opens without a controller behind it (wrong TCP
+    /// address, controller in DHCP mode, wrong baud) is a failure: otherwise the
+    /// dialog would report success and close on a dead link.
+    /// </summary>
+    private async Task<string?> TryConnectFromDialogAsync(CNC.Core.ViewModels.ConnectResult choice)
+    {
+        try
+        {
+            if (choice.ProfileId is { Length: > 0 } pid && pid != _settingsService.Load().Id)
+                _settingsService.Activate(pid);
+
+            await ApplyConnectionAsync(choice);
+
+            if (!Grbl.IsConnected)
+                return LocText.Resolve("app.msg.connectFailedNoLink",
+                    "The connection was not established.");
+
+            if (choice.Mode != CNC.Core.ViewModels.ConnectMode.Demo && !Grbl.Capabilities.IsKnown)
+            {
+                Grbl.Disconnect();
+                return choice.Mode == CNC.Core.ViewModels.ConnectMode.Network
+                    ? LocText.Format("app.msg.connectNoResponseNetwork",
+                        "No controller answered at {0}. Check the address and port, and whether the controller is configured for Static IP.",
+                        choice.Endpoint ?? string.Empty)
+                    : LocText.Format("app.msg.connectNoResponseSerial",
+                        "The port {0} opened, but no controller answered. Check the baud rate and that the board is running grbl.",
+                        choice.Port ?? string.Empty);
+            }
+
+            PersistLastConnection(choice);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            // A half-open session must not outlive a reported failure; the dialog
+            // stays open so the next attempt starts from a clean state.
+            if (Grbl.IsConnected)
+                Grbl.Disconnect();
+            return LocText.Format("app.msg.connectFailed", "Connection failed: {0}", ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Remember the endpoint of a connection that actually worked, so the next
+    /// dialog opens pre-filled with values known to reach a controller.
+    /// Best-effort: a failed settings write never fails the connection.
+    /// </summary>
+    private void PersistLastConnection(CNC.Core.ViewModels.ConnectResult choice)
+    {
+        try
+        {
+            var profile = _settingsService.Load();
+            switch (choice.Mode)
+            {
+                case CNC.Core.ViewModels.ConnectMode.Network:
+                    if (!string.IsNullOrWhiteSpace(choice.Endpoint))
+                        profile.Connection.LastNetworkEndpoint = choice.Endpoint!;
+                    break;
+                case CNC.Core.ViewModels.ConnectMode.Serial:
+                    if (!string.IsNullOrWhiteSpace(choice.Port))
+                        profile.Connection.LastSerialPort = choice.Port!;
+                    if (choice.BaudRate > 0)
+                        profile.Connection.LastSerialBaudRate = choice.BaudRate;
+                    profile.Connection.SerialResetMode = choice.SerialResetMode;
+                    break;
+                default:
+                    return; // demo carries no endpoint
+            }
+            _settingsService.Save(profile);
+        }
+        catch
+        {
+            // Best-effort persistence; the connection itself already succeeded.
+        }
     }
 
     /// <summary>
@@ -2090,29 +2174,6 @@ public class MainViewModel : ViewModelBase, IDisposable
         await Grbl.ConnectAsync(port);
         IsDemo = ResolveInner(Grbl) is DemoGrblService;
         Status = LocText.Format("app.msg.connectedToPort", "Connected: {0}", port);
-
-        // Only a *successful* connection is persisted (profile tier, per connect
-        // mode) so the connect dialog re-opens pre-filled with values that worked.
-        try
-        {
-            var profile = _settingsService.Load();
-            if (ReferenceEquals(ResolveInner(Grbl), _networkService))
-            {
-                profile.Connection.LastNetworkEndpoint = port;
-            }
-            else
-            {
-                profile.Connection.LastSerialPort = port;
-                if (baud is not null)
-                    profile.Connection.LastSerialBaudRate = baud.Value;
-                profile.Connection.SerialResetMode = resetMode;
-            }
-            _settingsService.Save(profile);
-        }
-        catch
-        {
-            // Best-effort persistence; the connection itself already succeeded.
-        }
     }
 
     /// <summary>Connection events (connect / disconnect / inner swap) refresh the UI state.</summary>

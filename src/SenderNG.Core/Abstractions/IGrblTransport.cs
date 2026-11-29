@@ -60,6 +60,18 @@ public interface IGrblTransport : IDisposable
     /// </summary>
     void Open(string target, int baudRate, ConnectResetMode resetMode = ConnectResetMode.None);
 
+    /// <summary>
+    /// Open the connection without blocking the caller. Serial opens can stall for
+    /// a long time (Bluetooth SPP especially) and TCP's OS connect can block for
+    /// seconds; the real transports override this so a connect never freezes the
+    /// UI and its own open timeout can fire. The default wraps <see cref="Open"/>.
+    /// </summary>
+    Task OpenAsync(string target, int baudRate, ConnectResetMode resetMode = ConnectResetMode.None)
+    {
+        Open(target, baudRate, resetMode);
+        return Task.CompletedTask;
+    }
+
     void Close();
 
     /// <summary>Write a line terminated by the protocol's line ending.</summary>

@@ -32,14 +32,52 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 */
 
+using Avalonia;
 using Avalonia.Controls;
+using CNC.Core.ViewModels;
 
 namespace SenderNG.Views;
 
 public partial class ConnectView : UserControl
 {
+    private Window? _window;
+
     public ConnectView()
     {
         InitializeComponent();
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+
+        if (TopLevel.GetTopLevel(this) is Window window)
+        {
+            _window = window;
+            window.Closing += OnWindowClosing;
+        }
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+
+        if (_window is not null)
+        {
+            _window.Closing -= OnWindowClosing;
+            _window = null;
+        }
+    }
+
+    /// <summary>
+    /// A connect attempt in flight must not be abandoned by the title-bar X: the
+    /// attempt would keep running and could connect behind a "cancelled" UI. The
+    /// programmatic close after success (or the footer's Cancel) is still allowed;
+    /// the footer and inputs are disabled while connecting.
+    /// </summary>
+    private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (!e.IsProgrammatic && DataContext is ConnectViewModel { IsConnecting: true })
+            e.Cancel = true;
     }
 }
