@@ -79,6 +79,14 @@ public class ModulePanelTests
         Assert.False(new SenderNG.Modules.Fixed.AppSettingsModule().CanHide);
         Assert.False(new GrblSettingsModule().CanHide);
 
+        // Both settings dialogs share one preferred size.
+        Assert.Equal(
+            (960.0, 600.0),
+            new SenderNG.Modules.Fixed.AppSettingsModule().DialogPreferredSize!.Value);
+        Assert.Equal(
+            (960.0, 600.0),
+            new GrblSettingsModule().DialogPreferredSize!.Value);
+
         // Wide widget (foam/multiaxis) — claims the flyout drawer.
         Assert.Equal(PanelHint.Flyout, new JogModule().Panel);
         Assert.Equal(15, new JogModule().Order);

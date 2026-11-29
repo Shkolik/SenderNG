@@ -56,7 +56,7 @@ public class GrblSettingsModule : IModule
     public bool CanHide => false;
 
     // Sized + resizable window, matching App Settings (dialog service sets CanResize).
-    public (double Width, double Height)? DialogPreferredSize => (660.0, 520.0);
+    public (double Width, double Height)? DialogPreferredSize => SettingsDialogSize.Preferred;
     public IReadOnlyList<HotKey> HotKeys { get; } = [];
 
     // Transient, not singleton: OpenMenuModuleAsync asks CreateViewModel on every

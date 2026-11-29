@@ -1242,7 +1242,7 @@ public class MainViewModelCycleEnablementTests
             await Task.Delay(5);
 
         Assert.NotNull(dialogs.LastVm);
-        Assert.Equal<(double, double)?>((900.0, 560.0), dialogs.LastPreferredSize);
+        Assert.Equal<(double, double)?>((960.0, 600.0), dialogs.LastPreferredSize);
         Assert.Equal<(double, double)?>((800.0, 480.0), dialogs.LastMinSize);
     }
 }

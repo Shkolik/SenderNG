@@ -39,7 +39,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:SenderNG.Modules.Fixed"
              xmlns:loc="clr-namespace:SenderNG.Localization;assembly=SenderNG"
-             mc:Ignorable="d" d:DesignWidth="920" d:DesignHeight="560"
+             mc:Ignorable="d" d:DesignWidth="960" d:DesignHeight="600"
              x:Class="SenderNG.Modules.Fixed.GrblSettingsView"
              x:DataType="vm:GrblSettingsViewModel">
 

@@ -114,7 +114,7 @@ public class AvaloniaDialogServiceHeadlessTests
     {
         var module = new SenderNG.Modules.Fixed.AppSettingsModule();
 
-        Assert.Equal<(double, double)?>((900.0, 560.0), module.DialogPreferredSize);
+        Assert.Equal<(double, double)?>((960.0, 600.0), module.DialogPreferredSize);
         var preferred = module.DialogPreferredSize!.Value;
         var floor = module.DialogMinimumSize;
         Assert.NotNull(floor);

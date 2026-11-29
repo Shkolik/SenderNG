@@ -80,7 +80,8 @@ public class AppSettingsModule : IModule
         new AppSettingsView { DataContext = viewModel };
 
     // Content-heavy wrap grid: fixed resizable window instead of size-to-content.
-    public (double Width, double Height)? DialogPreferredSize => (900.0, 560.0);
+    // Shared with GRBL Settings so the two dialogs open at the same size.
+    public (double Width, double Height)? DialogPreferredSize => SettingsDialogSize.Preferred;
 
     // The tree pane floors at 240px and the detail tables need room beside it;
     // below this the dialog stops laying out and starts clipping its panes.
