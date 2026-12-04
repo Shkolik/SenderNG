@@ -108,11 +108,23 @@ public sealed class ProbeRunner
             if (!await idleTask)
                 return new ProbeRunResult { Success = false, Error = "Machine did not return to Idle (alarm or timeout)" };
 
-            // A G38.x move just completed: capture the probe touch position.
+            // A G38.x move just completed: only a report flagged successful is a
+            // real touch. G38.3 does not alarm when it runs out of travel, so a
+            // disconnected probe or a missed plate otherwise produces a "position"
+            // at the end of the search move and every offset that follows is wrong.
             if (line.Contains("G38", StringComparison.OrdinalIgnoreCase))
             {
                 var latest = LatestState();
-                if (latest?.ProbePosition is { } probePos)
+                if (latest is null || !latest.ProbeSuccess)
+                {
+                    return new ProbeRunResult
+                    {
+                        Success = false,
+                        Error = "Probe did not contact within the search distance",
+                    };
+                }
+
+                if (latest.ProbePosition is { } probePos)
                     result.Positions.Add((double[])probePos.Clone());
             }
         }

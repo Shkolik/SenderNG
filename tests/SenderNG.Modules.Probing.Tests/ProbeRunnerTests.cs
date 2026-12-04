@@ -154,6 +154,22 @@ public class ProbeRunnerTests
     }
 
     [Fact]
+    public async Task A_probe_that_does_not_contact_fails_and_records_no_position()
+    {
+        // G38.3 does not alarm when it runs out of travel; the controller still
+        // reports [PRB:...:0] at the end point. Treating that as a touch is how a
+        // disconnected probe silently writes a bogus tool/offset.
+        var grbl = new AsyncGrblService(probeSucceeds: false);
+        var runner = new ProbeRunner(grbl);
+
+        var result = await runner.ExecuteAsync(["G38.3F100Z-10"], TestContext.Current.CancellationToken);
+
+        Assert.False(result.Success);
+        Assert.Empty(result.Positions);
+        Assert.Contains("did not contact", result.Error);
+    }
+
+    [Fact]
     public async Task A_line_that_does_not_move_an_axis_still_completes()
     {
         // Requiring an observed Run (as the stepper wizard's gate does) would make
@@ -167,7 +183,7 @@ public class ProbeRunnerTests
         Assert.Single(result.Positions);
     }
 
-    private sealed class AsyncGrblService : CNC.Core.Abstractions.IGrblService
+    private sealed class AsyncGrblService(bool probeSucceeds = true) : CNC.Core.Abstractions.IGrblService
     {
         private readonly BehaviorSubject<MachineState> _subject = new(new MachineState());
         private readonly List<string> _events = [];
@@ -209,7 +225,7 @@ public class ProbeRunnerTests
                 }
                 if (line.Contains("G38", StringComparison.OrdinalIgnoreCase))
                 {
-                    s.ProbeSuccess = true;
+                    s.ProbeSuccess = probeSucceeds;
                     s.ProbePosition = (double[])s.Positions.Clone();
                 }
                 s.Status = "Idle";
