@@ -113,6 +113,9 @@ public sealed class MachineKinematicsProvider : IMachineKinematicsProvider, IDis
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _grbl = grbl ?? throw new ArgumentNullException(nameof(grbl));
         _grbl.ConnectionChanged += OnConnectionChanged;
+        // [AXS:] letters land with $I, i.e. after ConnectionChanged; re-resolve
+        // again when the capability event confirms the handshake.
+        _grbl.CapabilitiesChanged += OnConnectionChanged;
         _settings.ProfileSwitched += OnProfileSwitched;
         _settings.Changed += OnSettingsChanged;
     }
@@ -222,6 +225,7 @@ public sealed class MachineKinematicsProvider : IMachineKinematicsProvider, IDis
             return;
         _disposed = true;
         _grbl.ConnectionChanged -= OnConnectionChanged;
+        _grbl.CapabilitiesChanged -= OnConnectionChanged;
         _settings.ProfileSwitched -= OnProfileSwitched;
         _settings.Changed -= OnSettingsChanged;
     }

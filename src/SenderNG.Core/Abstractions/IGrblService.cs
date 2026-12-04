@@ -47,6 +47,16 @@ public interface IGrblService
     /// </summary>
     event EventHandler? ConnectionChanged { add { } remove { } }
 
+    /// <summary>
+    /// Raised when the controller's <c>$I</c> identity/capabilities become known,
+    /// and when they are cleared on disconnect. Unlike <see cref="ConnectionChanged"/>
+    /// — which announces that the port/socket opened, before the handshake — this
+    /// fires with <see cref="Capabilities"/> authoritative, so capability-gated UI
+    /// never has to poll or wait for a later status report. Default no-op keeps
+    /// lightweight test doubles compiling.
+    /// </summary>
+    event EventHandler? CapabilitiesChanged { add { } remove { } }
+
     Task ConnectAsync(string port);
     void Disconnect();
     Task SendAsync(string line);

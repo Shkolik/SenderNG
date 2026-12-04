@@ -110,6 +110,12 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
 
     public event EventHandler? ConnectionChanged;
 
+    /// <summary>Raised after the connect handshake has parsed <c>$I</c> (and the
+    /// max-travel settings), and when the capabilities are cleared on disconnect.
+    /// <see cref="ConnectionChanged"/> fires before this, while Capabilities is
+    /// still Unknown, so capability-gated UI must use this event.</summary>
+    public event EventHandler? CapabilitiesChanged;
+
     /// <summary>Every complete line read from the transport, before status parsing (the console renders these).</summary>
     public IObservable<string> ReceivedLines => _receivedLines;
 
@@ -379,6 +385,10 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         {
             // Non-fatal: continuous jog stays gated off.
         }
+
+        // The identity/capabilities ($I, [AXS:], NumTools, MaxTravel) are now
+        // final for this session. This is the event capability-gated UI waits for.
+        CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
@@ -1292,6 +1302,11 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             _cts?.Dispose();
             _cts = null;
 
+            // Capabilities are session-scoped: a disconnected board must not keep
+            // advertising grblHAL features (that would leave grblHAL-only controls
+            // visible on the next, different controller).
+            Capabilities = ControllerCapabilities.Unknown;
+            CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
             ConnectionChanged?.Invoke(this, EventArgs.Empty);
             try
             {

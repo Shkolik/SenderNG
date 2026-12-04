@@ -61,6 +61,7 @@ public class DemoGrblService : IGrblService, IGrblSettingsProvider, IDisposable
     public bool IsConnected { get; private set; }
 
     public event EventHandler? ConnectionChanged;
+    public event EventHandler? CapabilitiesChanged;
 
     /// <summary>Stable identity of the demo controller (tool names are scoped per
     /// connection, so the demo's annotations never leak onto a real controller).</summary>
@@ -408,6 +409,9 @@ public class DemoGrblService : IGrblService, IGrblSettingsProvider, IDisposable
     {
         IsConnected = true;
         ConnectionChanged?.Invoke(this, EventArgs.Empty);
+        // The demo's identity is fixed and known up front; still raise the
+        // capability event so consumers have one code path for both services.
+        CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
         // Status polling: re-emit the current state on a timer, mirroring the
         // controller answering the host's periodic '?' with a status report.
         _pollTimer?.Dispose();

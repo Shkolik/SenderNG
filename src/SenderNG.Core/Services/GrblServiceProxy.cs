@@ -48,7 +48,9 @@ public class GrblServiceProxy : IGrblService, IGrblSettingsProvider
     private IDisposable? _subscription;
     private IDisposable? _linesSubscription;
     private EventHandler? _innerConnectionHandler;
+    private EventHandler? _innerCapabilitiesHandler;
     private EventHandler? _connectionChanged;
+    private EventHandler? _capabilitiesChanged;
     private readonly BehaviorSubject<MachineState> _subject = new(new MachineState());
     // Bounded replay so the console realizes late (center-panel tabs are built
     // lazily by Avalonia from a deferred enumeration) still sees the connect
@@ -76,6 +78,14 @@ public class GrblServiceProxy : IGrblService, IGrblSettingsProvider
     {
         add => _connectionChanged += value;
         remove => _connectionChanged -= value;
+    }
+
+    /// <summary>Forwards the inner service's post-handshake capability event and
+    /// fires on every inner swap (the new inner may already know its identity).</summary>
+    public event EventHandler? CapabilitiesChanged
+    {
+        add => _capabilitiesChanged += value;
+        remove => _capabilitiesChanged -= value;
     }
 
     public IGrblService Inner
@@ -166,8 +176,16 @@ public class GrblServiceProxy : IGrblService, IGrblSettingsProvider
         _innerConnectionHandler = (_, _) => _connectionChanged?.Invoke(this, EventArgs.Empty);
         value.ConnectionChanged += _innerConnectionHandler;
 
+        if (_innerCapabilitiesHandler is not null)
+            _inner.CapabilitiesChanged -= _innerCapabilitiesHandler;
+        _innerCapabilitiesHandler = (_, _) => _capabilitiesChanged?.Invoke(this, EventArgs.Empty);
+        value.CapabilitiesChanged += _innerCapabilitiesHandler;
+
         // The new inner may already be connected/disconnected; tell subscribers
         // so e.g. the state indicator updates without waiting for a state event.
         _connectionChanged?.Invoke(this, EventArgs.Empty);
+        // A swapped-in inner may already know its identity (demo, or a live
+        // service); forward that too so capability-gated UI re-evaluates.
+        _capabilitiesChanged?.Invoke(this, EventArgs.Empty);
     }
 }
