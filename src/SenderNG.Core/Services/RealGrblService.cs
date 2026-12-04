@@ -903,6 +903,11 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
     /// </summary>
     public async Task<IReadOnlyList<string>> GetSettingDetailLinesAsync()
     {
+        // $ES is grblHAL-only. Classic grbl answers it with error:2, which then
+        // sits in the status bar for the whole session; don't ask at all.
+        if (!Capabilities.IsGrblHAL)
+            return [];
+
         var lines = new List<string>();
         try
         {
@@ -924,6 +929,10 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
     /// </summary>
     public async Task<IReadOnlyList<string>> GetSettingGroupLinesAsync()
     {
+        // $EG is grblHAL-only (classic grbl answers error:2). See above.
+        if (!Capabilities.IsGrblHAL)
+            return [];
+
         var lines = new List<string>();
         try
         {
@@ -946,6 +955,10 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
     /// </summary>
     public async Task<string?> GetSettingDescriptionAsync(int id)
     {
+        // $SED is grblHAL-only; classic grbl answers error:2 for every id.
+        if (!Capabilities.IsGrblHAL)
+            return null;
+
         var lines = new List<string>();
         try
         {
