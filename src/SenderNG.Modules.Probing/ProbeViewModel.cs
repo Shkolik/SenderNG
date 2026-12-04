@@ -1264,7 +1264,10 @@ public class ProbeViewModel : ViewModelBase
                 return;
             }
 
-            var start = CurrentPosition();
+            // The generated programs move with G53 (machine coordinates), so the
+            // start must be the MACHINE position. Using the DRO/work position here
+            // sent the tool to work-Z as if it were machine-Z — a large offset.
+            var start = CurrentMachinePosition();
 
             switch (SelectedTool)
             {
@@ -1395,9 +1398,13 @@ public class ProbeViewModel : ViewModelBase
 
     private void Stop() => _cts?.Cancel();
 
-    private Pos CurrentPosition()
+    /// <summary>Machine-coordinate position for the generated G53 moves. Falls
+    /// back to the work position only when the service reports no machine vector.</summary>
+    private Pos CurrentMachinePosition()
     {
         var state = LatestState();
+        if (state?.MachinePositions is { Length: > 0 } machine)
+            return Pos.From(machine);
         return state is null ? new Pos(0, 0, 0) : Pos.From(state.Positions);
     }
 

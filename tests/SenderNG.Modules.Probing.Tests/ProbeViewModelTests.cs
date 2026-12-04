@@ -502,6 +502,27 @@ public class ProbeViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Probe_programs_use_the_machine_position_for_G53_retracts()
+    {
+        // Regression: the generated programs move with G53 (machine coords) but
+        // the start position was taken from the DRO/work vector. On a controller
+        // with a non-zero Z offset that sent the retract to the wrong place.
+        var grbl = new OffsetStateGrblService();
+        var vm = new ProbeViewModel(grbl, _settings)
+        {
+            SelectedTool = ProbingType.HeightMap,
+            HmMinX = 0, HmMaxX = 5, HmMinY = 0, HmMaxY = 5,
+            HmGridSizeX = 5, HmGridSizeY = 5,
+        };
+
+        await vm.StartAsync();
+
+        Assert.True(vm.HasHeightMap, vm.LastResult);
+        Assert.Contains("G53G0Z300", grbl.Lines);       // machine Z, not work Z 30
+        Assert.DoesNotContain("G53G0Z30", grbl.Lines);
+    }
+
+    [Fact]
     public async Task Height_map_apply_requires_a_map_first()
     {
         var demo = await ConnectDemoAsync();
@@ -1173,6 +1194,38 @@ public class ProbeViewModelTests : IDisposable
             Capabilities = capabilities;
             CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
         }
+    }
+
+    /// <summary>Classic service whose work and machine vectors differ, and whose
+    /// every send immediately reports an Idle successful probe. Used to prove the
+    /// generated G53 moves use machine coordinates.</summary>
+    private sealed class OffsetStateGrblService : CNC.Core.Abstractions.IGrblService
+    {
+        private readonly System.Reactive.Subjects.BehaviorSubject<MachineState> _state =
+            new(MakeState());
+        public List<string> Lines { get; } = new();
+        public bool IsConnected => true;
+        public IObservable<MachineState> State => _state;
+        public ControllerCapabilities Capabilities => ControllerCapabilities.Unknown with { IsGrblHAL = false };
+        public Task ConnectAsync(string port) => Task.CompletedTask;
+        public void Disconnect() { }
+        public void SendRealtime(byte code) { }
+
+        public Task SendAsync(string line)
+        {
+            Lines.Add(line);
+            _state.OnNext(MakeState());
+            return Task.CompletedTask;
+        }
+
+        private static MachineState MakeState() => new()
+        {
+            Status = "Idle",
+            Positions = [10, 20, 30],             // work / DRO vector
+            MachinePositions = [100, 200, 300],   // machine vector
+            ProbePosition = [100, 200, 300],
+            ProbeSuccess = true,
+        };
     }
 
     /// <summary>Wraps an IGrblService, recording every sent line and failing the
