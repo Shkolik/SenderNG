@@ -491,7 +491,8 @@ public class JogViewModelTests
 
         var sentBeforeRetry = sent.Count;
         vm.StartContinuousJog("X-");
-        Assert.Equal(sentBeforeRetry + 1, sent.Count);
+        Assert.Contains(sent.Skip(sentBeforeRetry), s => s.StartsWith("$J=", StringComparison.Ordinal));
+        Assert.Equal("RT:85", sent[^1]); // the failed start also cancels any accepted motion
     }
 
     [Fact]
@@ -511,7 +512,8 @@ public class JogViewModelTests
 
         var sentBeforeRetry = sent.Count;
         vm.StartContinuousJog("X-");
-        Assert.Equal(sentBeforeRetry + 1, sent.Count);
+        Assert.Contains(sent.Skip(sentBeforeRetry), s => s.StartsWith("$J=", StringComparison.Ordinal));
+        Assert.Equal("RT:85", sent[^1]); // the failed start also cancels any accepted motion
     }
 
     [Fact]

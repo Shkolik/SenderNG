@@ -402,6 +402,7 @@ public class JogViewModel : ViewModelBase
 
     private bool _continuousStarting;
     private bool _continuousCancelRequested;
+    private int _continuousGeneration;
 
     public bool IsContinuousStep => SelectedDistance == JogConfig.ContinuousDistance;
     public bool ContinuousActive => _continuousTag is not null;
@@ -453,9 +454,12 @@ public class JogViewModel : ViewModelBase
 
         _continuousStarting = true;
         _continuousCancelRequested = false;
+        var generation = ++_continuousGeneration;
         try
         {
             await _grbl.SendAsync(BuildContinuousJogCommand(tag, mergeBoth));
+            if (generation != _continuousGeneration)
+                return;                               // force-cancelled while in flight
             if (_continuousCancelRequested)
             {
                 CancelJog();                          // release beat the send: cancel, do not commit
@@ -471,16 +475,25 @@ public class JogViewModel : ViewModelBase
         catch (InvalidOperationException ex)
         {
             // Not connected: DemoGrblService throws synchronously; leave no stale tag.
+            if (generation != _continuousGeneration)
+                return;                               // force-cancelled while in flight
             Status = LocText.Format("module.jog.sendFailed", "{0} failed: {1}", tag, ex.Message);
+            SendJogCancel();
         }
         catch (Exception ex)
         {
+            if (generation != _continuousGeneration)
+                return;                               // force-cancelled while in flight
             Status = LocText.Format("module.jog.sendFailed", "{0} failed: {1}", tag, ex.Message);
+            SendJogCancel();
         }
         finally
         {
-            _continuousStarting = false;
-            _continuousCancelRequested = false;
+            if (generation == _continuousGeneration)
+            {
+                _continuousStarting = false;
+                _continuousCancelRequested = false;
+            }
         }
     }
 
@@ -489,10 +502,36 @@ public class JogViewModel : ViewModelBase
         if (_continuousTag is null)
         {
             if (_continuousStarting)
+            {
                 _continuousCancelRequested = true;    // release arrived before the start landed
+                // If the controller never acks the jog line (the reply can be lost
+                // after a probe), waiting for SendAsync before cancelling lets a
+                // continuous jog run to the hard limit. Force a cancel shortly after
+                // the release; the line itself has long since been written.
+                var generation = _continuousGeneration;
+                _ = ForceCancelAfterReleaseAsync(generation);
+            }
             return;
         }
         CancelJog();
+    }
+
+    private async Task ForceCancelAfterReleaseAsync(int generation)
+    {
+        await Task.Delay(250);
+        UiThread.Post(() =>
+        {
+            if (generation == _continuousGeneration && _continuousStarting && _continuousCancelRequested)
+            {
+                // Abandon this start so the operator can jog again even if the
+                // controller never acks the line. Bumping the generation makes the
+                // late completion a no-op instead of cancelling the next jog.
+                _continuousStarting = false;
+                _continuousCancelRequested = false;
+                _continuousGeneration++;
+                SendJogCancel();
+            }
+        });
     }
 
     private void CancelJog()
@@ -505,6 +544,11 @@ public class JogViewModel : ViewModelBase
             OnPropertyChanged(nameof(CanJog));
         }
         Status = string.Empty;                          // the run is over: drop any jog message
+        SendJogCancel();
+    }
+
+    private void SendJogCancel()
+    {
         try { _grbl.SendRealtime(GrblRealtime.JogCancel); }   // 0x85 — decelerate, flush, Idle
         catch (InvalidOperationException) { }                  // disconnected: nothing to cancel
     }
