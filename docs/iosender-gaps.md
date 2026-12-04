@@ -333,6 +333,17 @@ Many already exist; the gaps are listed per widget.
       hides the selectors and runs nothing.
 - [ ] **Multi-probe selector** (`cbxProbe`) — physical probe vs toolsetter
       (tool table entry), drives which probe the generated program uses.
+- [ ] **Probe fixture @ G59.3** — **not implemented; control hidden.** The
+      fixture workflow needs the G59.3 origin and a safe machine-Z approach wired
+      into `RunToolLengthAsync` (`BuildToolLength` currently defaults the origin
+      to `(0,0,0)` and uses `fixtureZ + Depth` as the approach Z instead of
+      ioSender's clamp to the home Z). G59.3 is grblHAL-only — classic grbl 1.1
+      has G54–G59 only — so the feature can never work on classic boards. The
+      `ProbeFixture` VM state and `BuildToolLength(probeFixture: true)` generator
+      are retained for the future implementation and are covered by
+      `ProbeProgramBuilderTests`; the checkbox was removed from the panel until
+      the origin, home-Z clamp and post-probe offset semantics are implemented
+      and validated on a grblHAL board.
 - [x] **Preview of generated probe program** before running — every probing
       tool panel has a "Show preview" checkbox + read-only textbox (ioSender
       layout); regenerates live on input changes (2026-09-05).

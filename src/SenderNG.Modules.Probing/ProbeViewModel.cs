@@ -131,6 +131,11 @@ public class ProbeViewModel : ViewModelBase
         // status poll is already the app's clock, so re-evaluate the Start gate there
         // (the comparison keeps this free on the steady-state poll).
         _grbl.State.Subscribe(_ => UiThread.Post(RefreshJobGate));
+        // Capabilities are session-fixed: ConnectionChanged hides the
+        // capability-gated controls while the port opens (caps still Unknown),
+        // and the post-handshake CapabilitiesChanged reveals the right set.
+        _grbl.ConnectionChanged += OnConnectionChanged;
+        _grbl.CapabilitiesChanged += OnCapabilitiesChanged;
 
         // RotationOriginNames is resolved live (like the {loc:Loc} markup
         // extension): re-raise it when the active locale switches so the
@@ -478,6 +483,31 @@ public class ProbeViewModel : ViewModelBase
     private void OnMacroCatalogChanged(object? sender, EventArgs e) =>
         UiThread.Post(RefreshMacroChoices);
 
+    private void OnConnectionChanged(object? sender, EventArgs e) => UiThread.Post(RefreshCapabilityGates);
+
+    private void OnCapabilitiesChanged(object? sender, EventArgs e) => UiThread.Post(RefreshCapabilityGates);
+
+    /// <summary>Re-raises the controls whose visibility/enabled state depends on
+    /// the connected controller's <c>$I</c> capabilities. Runs only on the two
+    /// lifecycle events — never on the status poll: capabilities are fixed for
+    /// the session once the handshake has completed.</summary>
+    private void RefreshCapabilityGates()
+    {
+        // A controller with fewer slots must not keep a selection outside the list.
+        // Only when the identity is known: at port-open the capabilities are still
+        // Unknown and clamping would discard the previous selection.
+        if (_grbl.Capabilities.IsKnown && SelectedToolNumber > EffectiveToolCount())
+            SelectedToolNumber = EffectiveToolCount();
+
+        OnPropertyChanged(nameof(HasToolTable));
+        OnPropertyChanged(nameof(ToolChoices));
+        OnPropertyChanged(nameof(SelectedToolChoice));
+        OnPropertyChanged(nameof(CanReferenceToolOffset));
+        OnPropertyChanged(nameof(AddAction));
+        OnPropertyChanged(nameof(ToolLengthCoordinateActionForced));
+        OnPropertyChanged(nameof(CanToggleAddAction));
+    }
+
     private void RefreshMacroChoices()
     {
         // Hidden/absent Macro module: keep the stored selection so re-showing
@@ -579,6 +609,9 @@ public class ProbeViewModel : ViewModelBase
                 OnPropertyChanged(nameof(IsEdgeSelectorVisible));
                 OnPropertyChanged(nameof(RotationOriginEnabled));
                 OnPropertyChanged(nameof(SelectedToolIndex));
+                OnPropertyChanged(nameof(AddAction));
+                OnPropertyChanged(nameof(ToolLengthCoordinateActionForced));
+                OnPropertyChanged(nameof(CanToggleAddAction));
                 ApplyToolInstructions();
             }
         }
@@ -883,9 +916,15 @@ public class ProbeViewModel : ViewModelBase
     private bool _addAction;
     public bool AddAction
     {
-        get => _addAction;
+        get => _addAction || ToolLengthCoordinateActionForced;
         set
         {
+            // Classic grbl has neither a persistent TLO reference nor a tool
+            // table, so a tool-length probe that applies nothing is useless.
+            // The checkbox is shown checked and disabled; writes are ignored.
+            if (ToolLengthCoordinateActionForced)
+                return;
+
             if (SetField(ref _addAction, value))
             {
                 OnPropertyChanged(nameof(RotationOriginEnabled));
@@ -904,13 +943,35 @@ public class ProbeViewModel : ViewModelBase
         }
     }
 
-    private bool _referenceToolOffset = true;
+    /// <summary>True while the tool-length tab is active on a controller with no
+    /// tool-length reference or tool table (classic grbl). The "Set coordinate
+    /// system or offset" checkbox is forced on and locked: the probe must write
+    /// something, otherwise running it accomplishes nothing.</summary>
+    public bool ToolLengthCoordinateActionForced =>
+        IsToolLength && !(_grbl?.Capabilities.IsGrblHAL ?? false);
+
+    /// <summary>Whether the operator may toggle <see cref="AddAction"/>.</summary>
+    public bool CanToggleAddAction => !ToolLengthCoordinateActionForced;
+
+    private bool _referenceToolOffset;
     public bool ReferenceToolOffset { get => _referenceToolOffset; set => SetField(ref _referenceToolOffset, value); }
+
+    /// <summary>Tool-length reference captured by "Establish reference offset" in
+    /// this session. The controller's <c>[TLR:]</c> value is preferred when it is
+    /// available; this covers boards where <c>$TLR</c> is unsupported or the
+    /// refresh has not landed yet.</summary>
+    private double _tloReference = double.NaN;
 
     /// <summary>True when the connected controller can persist a tool table
     /// (G10 L1 — grblHAL-only; classic grbl 1.1 / 1.2i forks reject it).</summary>
     public bool HasToolTable =>
         _grbl is not null && _grbl.Capabilities.IsGrblHAL && _grbl.Capabilities.NumTools > 0;
+
+    /// <summary>True when the controller supports a persistent tool-length
+    /// reference (<c>$TLR</c>, grblHAL). The "Establish reference offset" control
+    /// is hidden otherwise — classic grbl cannot persist it.</summary>
+    public bool CanReferenceToolOffset =>
+        _grbl is not null && _grbl.Capabilities.IsGrblHAL;
 
     /// <summary>Tool-table slots to store a probed length into (0..N, matching
     /// the Offsets editor — slot 0 renders as "None", apply a dynamic G43.1
@@ -1411,54 +1472,157 @@ public class ProbeViewModel : ViewModelBase
 
     private async Task RunToolLengthAsync(ProbeProgramBuilder builder, Pos start)
     {
-        builder.BuildToolLength(probeFixture: ProbeFixture);
+        // Fixture probing still needs the G59.3 origin and home position fed to the
+        // builder; passing the defaults would rapid to machine (0,0,0). Refuse it
+        // rather than move the machine somewhere the operator did not ask for.
+        if (ProbeFixture)
+        {
+            LastResult = LocText.Resolve(
+                "module.probing.fixtureUnavailable",
+                "Fixture probing is not available yet - uncheck 'Probe fixture @ G59.3'.");
+            return;
+        }
+
+        var machineStart = LatestState()?.MachinePositions;
+        var startZ = machineStart is { Length: > 2 } ? machineStart[2] : (double?)null;
+
+        builder.BuildToolLength(probeFixture: false);
         var result = await RunAsync(builder);
-        if (!result.Success || result.Positions.Count != 1)
+        if (!result.Success)
+        {
+            // RunAsync already set LastResult with the specific reason (alarm,
+            // missed contact, timeout) - keep it.
+            await RestoreAfterToolLengthAsync(startZ);
+            return;
+        }
+        if (result.Positions.Count != 1)
         {
             LastResult = LocText.Resolve("module.probing.noPosition", "Probing failed - no probe position captured");
+            await RestoreAfterToolLengthAsync(startZ);
             return;
         }
 
         var touch = Pos.From(result.Positions[0]);
-        if (ProbeFixture)
-            touch = new Pos(touch.X, touch.Y, touch.Z - FixtureHeight);
+        // $TLR (and the controller-side reference it sets) exist only on grblHAL.
+        // On classic grbl the checkbox is meaningless, so treat it as off rather
+        // than sending G49 and leaving a reference that cannot be persisted.
+        var establishReference = ReferenceToolOffset && _grbl.Capabilities.IsGrblHAL;
 
-        if (AddAction)
+        try
         {
-            var z = ProbeFixture ? FixtureHeight : WorkpieceHeight + TouchPlateHeight;
-            var cmd = ProbeMath.OffsetCommand(CoordMode, CoordinateSystem, new Pos(0, 0, z), "Z");
-            if (!string.IsNullOrEmpty(cmd))
+            // ioSender's "Establish reference offset": the first successful probe
+            // sets the reference, clears any dynamic TLO, and persists the
+            // reference in the controller ($TLR, grblHAL). The checkbox then
+            // clears itself; later tools get the length DIFFERENCE via G43.1.
+            if (establishReference)
             {
-                await _grbl.SendAsync(cmd);
-                LastResult = LocText.Format("module.probing.toolLengthSet", "Tool length offset set: {0}", cmd);
+                _tloReference = touch.Z;
+                await _grbl.SendAsync("G49");
+                if (_grbl.Capabilities.IsGrblHAL)
+                {
+                    try
+                    {
+                        await _grbl.SendAsync("$TLR");
+                    }
+                    catch
+                    {
+                        // Not all grblHAL builds expose $TLR; the local reference
+                        // still covers this session.
+                    }
+                    await RefreshWorkParametersAsync();
+                }
+                ReferenceToolOffset = false;
+                LastResult = LocText.Format(
+                    "module.probing.toolLengthReference",
+                    "Tool length reference set: Z{0}", ProbeMath.Fmt(touch.Z));
             }
-            else
+
+            if (AddAction)
             {
-                LastResult = LocText.Format("module.probing.measuredZ", "Measured Z: {0}", ProbeMath.Fmt(touch.Z));
+                // G10 L20 (not L2): make the CURRENT point read the plate/workpiece
+                // value. G10 L2 would treat that value as the machine-coordinate
+                // offset and move the work zero to the wrong place. G92 is the
+                // temporary equivalent. Measure writes nothing.
+                var z = WorkpieceHeight + TouchPlateHeight;
+                var cmd = CoordMode switch
+                {
+                    CoordinateMode.G92 => $"G92Z{ProbeMath.Fmt(z)}",
+                    CoordinateMode.G10 => $"G10L20P{(int)CoordinateSystem}Z{ProbeMath.Fmt(z)}",
+                    _ => string.Empty,
+                };
+                if (cmd.Length > 0)
+                {
+                    await _grbl.SendAsync(cmd);
+                    // Pull $# back so the Offsets table shows the value that was
+                    // just written. Without this the table keeps the value read at
+                    // connect and looks like the write never happened.
+                    await RefreshWorkParametersAsync();
+                    LastResult = CoordMode == CoordinateMode.G10
+                        ? LocText.Format("module.probing.toolLengthSetIn",
+                            "Tool length offset set in {0}: {1}", CoordinateSystem, cmd)
+                        : LocText.Format("module.probing.toolLengthSet", "Tool length offset set: {0}", cmd);
+                }
+                else
+                {
+                    LastResult = LocText.Format("module.probing.measuredZ", "Measured Z: {0}", ProbeMath.Fmt(touch.Z));
+                }
             }
+            else if (ProbeToolTable)
+            {
+                // Store the probed length into the selected tool-table slot (G10 L1 Pn
+                // Z), then apply it with G43 Hn so the current job uses it.
+                var table = ProbeMath.ToolLengthTableCommand(SelectedToolNumber, touch.Z);
+                var apply = $"G43H{SelectedToolNumber}";
+                await _grbl.SendAsync(table);
+                await _grbl.SendAsync(apply);
+                await RefreshWorkParametersAsync();
+                LastResult = LocText.Format("module.probing.toolLengthStored", "Tool length offset stored to T{0}: {1}", SelectedToolNumber, table);
+            }
+            else if (!establishReference)
+            {
+                // Dynamic TLO relative to the established reference: the difference
+                // between this tool's contact and the reference tool's contact keeps
+                // every tool's tip at the same work Z. An absolute G43.1 with no
+                // reference is meaningless (it shifts the DRO by the machine Z), so
+                // refuse it and point at the two correct workflows instead.
+                var reference = !double.IsNaN(_grbl.WorkParameters.ToolLengthOffsetReference)
+                    ? _grbl.WorkParameters.ToolLengthOffsetReference
+                    : _tloReference;
+                if (double.IsNaN(reference))
+                {
+                    LastResult = LocText.Resolve("module.probing.noToolLengthReference",
+                        "No tool length reference set - check 'Establish reference offset' for the first tool, or use 'Set coordinate system or offset'.");
+                }
+                else
+                {
+                    var cmd = $"G43.1Z{ProbeMath.Fmt(touch.Z - reference)}";
+                    await _grbl.SendAsync(cmd);
+                    LastResult = LocText.Format("module.probing.toolLengthSet", "Tool length offset set: {0}", cmd);
+                }
+            }
+
         }
-        else if (ProbeToolTable)
+        finally
         {
-            // Store the probed length into the selected tool-table slot (G10 L1 Pn
-            // Z), then apply it with G43 Hn so the current job uses it. ioSender
-            // scaffolded exactly this but shipped it commented out; on a grblHAL
-            // board this persists the length so the Offsets tool table and probing
-            // share one source of truth.
-            var table = ProbeMath.ToolLengthTableCommand(SelectedToolNumber, touch.Z);
-            var apply = $"G43H{SelectedToolNumber}";
-            await _grbl.SendAsync(table);
-            await _grbl.SendAsync(apply);
-            // Re-read $# so the Offsets tool table and Work Parameters widgets
-            // immediately reflect the new stored length and the active TLO
-            // (the stored table row only arrives via a $# dump).
-            await RefreshWorkParametersAsync();
-            LastResult = LocText.Format("module.probing.toolLengthStored", "Tool length offset stored to T{0}: {1}", SelectedToolNumber, table);
+            await RestoreAfterToolLengthAsync(startZ);
         }
-        else
+    }
+
+    /// <summary>Returns the tool to the Z it started at (machine coordinates) and
+    /// restores G90 after a tool-length run, including a failed one. The probe
+    /// program leaves the controller at the touch point and in relative mode;
+    /// neither is a safe place to hand back to the operator.</summary>
+    private async Task RestoreAfterToolLengthAsync(double? startZ)
+    {
+        if (startZ is not { } z)
+            return;
+        try
         {
-            var cmd = $"G43.1Z{ProbeMath.Fmt(touch.Z)}";
-            await _grbl.SendAsync(cmd);
-            LastResult = LocText.Format("module.probing.toolLengthSet", "Tool length offset set: {0}", cmd);
+            await _grbl.SendAsync($"G53G0Z{ProbeMath.Fmt(z)}");
+        }
+        catch
+        {
+            // Best effort: the operator still has manual control.
         }
     }
 

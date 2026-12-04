@@ -39,6 +39,7 @@ using CNC.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
 using SenderNG.Modules.Plugins;
 using SenderNG.Core.Localization;
+using SenderNG.Core.Models;
 using SenderNG.Core.Modules;
 using SenderNG.Modules.Probing.Core;
 using Xunit;
@@ -92,7 +93,8 @@ public class ProbeViewModelTests : IDisposable
     public async Task ToolLength_start_probes_Z_and_reports_offset()
     {
         var demo = await ConnectDemoAsync();
-        var vm = new ProbeViewModel(demo, _settings);
+        demo.WorkParameters.ToolLengthOffsetReference = 0d; // a baseline exists
+        var vm = new ProbeViewModel(demo, _settings) { ReferenceToolOffset = false };
 
         await vm.StartAsync();
 
@@ -217,7 +219,8 @@ public class ProbeViewModelTests : IDisposable
     public async Task ToolLength_without_tool_keeps_dynamic_G43_and_never_writes_table()
     {
         var demo = await ConnectDemoAsync();
-        var vm = new ProbeViewModel(demo, _settings);
+        demo.WorkParameters.ToolLengthOffsetReference = 0d; // a baseline exists
+        var vm = new ProbeViewModel(demo, _settings) { ReferenceToolOffset = false };
         // Default SelectedToolNumber = 0 -> dynamic G43.1, no G10 L1.
         vm.SelectedToolNumber = 0;
 
@@ -238,7 +241,107 @@ public class ProbeViewModelTests : IDisposable
 
         await vm.StartAsync();
 
-        Assert.True(vm.LastResult.Contains("G10L2P1Z21"), $"Unexpected result: {vm.LastResult}");
+        Assert.True(vm.LastResult.Contains("G10L20P1Z21"), $"Unexpected result: {vm.LastResult}");
+    }
+
+    [Fact]
+    public async Task ToolLength_without_a_reference_refuses_absolute_G43()
+    {
+        var demo = await ConnectDemoAsync(); // fresh demo: no $TLR reference
+        var recording = new RecordingGrblService(demo);
+        var vm = new ProbeViewModel(recording, _settings); // default unchecked, no reference
+
+        await vm.StartAsync();
+
+        Assert.Contains("No tool length reference", vm.LastResult);
+        Assert.DoesNotContain(recording.Lines, l => l.StartsWith("G43.1", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Classic_grbl_forces_and_locks_the_coordinate_action_for_tool_length()
+    {
+        var vm = new ProbeViewModel(new ClassicGrblService(), _settings);
+
+        Assert.True(vm.ToolLengthCoordinateActionForced);
+        Assert.False(vm.CanToggleAddAction);
+        Assert.True(vm.AddAction);          // checked automatically on classic
+        vm.AddAction = false;               // the disabled checkbox cannot clear it
+        Assert.True(vm.AddAction);
+
+        vm.SelectedTool = ProbingType.Rotation;
+        Assert.False(vm.ToolLengthCoordinateActionForced);
+        Assert.True(vm.CanToggleAddAction);
+        Assert.False(vm.AddAction);         // the stored (off) choice is back
+    }
+
+    [Fact]
+    public void Capability_gates_refresh_when_grblHAL_is_detected_after_connect()
+    {
+        // Regression: ConnectionChanged fires before $I is parsed, so a widget
+        // built while classic was connected kept the grblHAL-only controls hidden
+        // until the app was restarted. The post-handshake CapabilitiesChanged
+        // event must re-evaluate them.
+        var grbl = new ClassicGrblService();
+        var vm = new ProbeViewModel(grbl, _settings);
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        Assert.False(vm.CanReferenceToolOffset);
+        Assert.True(vm.ToolLengthCoordinateActionForced);
+        Assert.True(vm.AddAction);
+
+        grbl.SetCapabilities(ControllerCapabilities.Unknown with { IsGrblHAL = true, NumTools = 8 });
+
+        Assert.True(vm.CanReferenceToolOffset);
+        Assert.True(vm.HasToolTable);
+        Assert.False(vm.ToolLengthCoordinateActionForced);
+        Assert.False(vm.AddAction); // the stored (off) choice is back
+        Assert.Contains(nameof(ProbeViewModel.CanReferenceToolOffset), changed);
+        Assert.Contains(nameof(ProbeViewModel.HasToolTable), changed);
+    }
+
+    [Fact]
+    public async Task ToolLength_restores_the_operators_relative_mode_instead_of_forcing_G90()
+    {
+        var demo = await ConnectDemoAsync();
+        demo.WorkParameters.ToolLengthOffsetReference = 0d;
+        var recording = new RecordingGrblService(demo) { Modal = new ModalState(IsMetric: true, IsAbsolute: false) };
+        var vm = new ProbeViewModel(recording, _settings) { ReferenceToolOffset = false };
+
+        await vm.StartAsync();
+
+        Assert.Contains("G21 G91", recording.Lines);
+        Assert.DoesNotContain("G90", recording.Lines);
+    }
+
+    [Fact]
+    public async Task Probing_refuses_inch_mode_before_any_probe_move()
+    {
+        var demo = await ConnectDemoAsync();
+        var recording = new RecordingGrblService(demo) { Modal = new ModalState(IsMetric: false, IsAbsolute: true) };
+        var vm = new ProbeViewModel(recording, _settings);
+
+        await vm.StartAsync();
+
+        Assert.Contains("millimetre", vm.LastResult);
+        Assert.DoesNotContain(recording.Lines, l => l.Contains("G38", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ToolLength_reference_run_sets_reference_then_skips_G43()
+    {
+        var demo = await ConnectDemoAsync();
+        var recording = new RecordingGrblService(demo);
+        var vm = new ProbeViewModel(recording, _settings) { ReferenceToolOffset = true };
+
+        await vm.StartAsync();
+
+        Assert.Contains("Tool length reference set: Z-11.5", vm.LastResult);
+        Assert.Contains("G49", recording.Lines);
+        Assert.Contains("$TLR", recording.Lines);
+        Assert.DoesNotContain(recording.Lines, l => l.StartsWith("G43.1", StringComparison.Ordinal));
+        Assert.False(vm.ReferenceToolOffset); // one-shot, exactly like ioSender
+        Assert.Contains("G90", recording.Lines); // relative probe program restored
     }
 
     [Fact]
@@ -352,7 +455,7 @@ public class ProbeViewModelTests : IDisposable
     {
         var demo = await ConnectDemoAsync();
         var recording = new RecordingGrblService(demo);
-        var vm = new ProbeViewModel(recording, _settings);
+        var vm = new ProbeViewModel(recording, _settings) { ReferenceToolOffset = false };
         vm.SelectedToolNumber = 2;
 
         Assert.Equal(0, recording.RefreshCalls);
@@ -1032,7 +1135,9 @@ public class ProbeViewModelTests : IDisposable
         private readonly IGrblService _inner;
         public int RefreshCalls { get; private set; }
         public List<string> Lines { get; } = new();
+        public ModalState? Modal { get; set; }
         public RecordingGrblService(IGrblService inner) => _inner = inner;
+        public Task<ModalState?> ReadModalStateAsync() => Task.FromResult(Modal);
         public bool IsConnected => _inner.IsConnected;
         public event EventHandler? ConnectionChanged { add => _inner.ConnectionChanged += value; remove => _inner.ConnectionChanged -= value; }
         public ControllerCapabilities Capabilities => _inner.Capabilities;
@@ -1044,6 +1149,30 @@ public class ProbeViewModelTests : IDisposable
         public void SendRealtime(byte code) => _inner.SendRealtime(code);
         public Task SendAsync(string line) { Lines.Add(line); return _inner.SendAsync(line); }
         public Task RefreshWorkParametersAsync() { RefreshCalls++; return _inner.RefreshWorkParametersAsync(); }
+    }
+
+    /// <summary>Minimal classic-grbl service: no $TLR, no tool table, so the
+    /// tool-length tab must force the coordinate action on.</summary>
+    private sealed class ClassicGrblService : CNC.Core.Abstractions.IGrblService
+    {
+        private readonly System.Reactive.Subjects.BehaviorSubject<MachineState> _state = new(new MachineState());
+        public bool IsConnected => true;
+        public IObservable<MachineState> State => _state;
+        public ControllerCapabilities Capabilities { get; set; } =
+            ControllerCapabilities.Unknown with { IsGrblHAL = false };
+        public event EventHandler? CapabilitiesChanged;
+        public Task ConnectAsync(string port) => Task.CompletedTask;
+        public void Disconnect() { }
+        public Task SendAsync(string line) => Task.CompletedTask;
+        public void SendRealtime(byte code) { }
+        public void Push(MachineState state) => _state.OnNext(state);
+
+        /// <summary>Simulate the post-handshake identity becoming known.</summary>
+        public void SetCapabilities(ControllerCapabilities capabilities)
+        {
+            Capabilities = capabilities;
+            CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     /// <summary>Wraps an IGrblService, recording every sent line and failing the

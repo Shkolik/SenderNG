@@ -45,10 +45,13 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
             <TextBlock Text="{loc:Loc module.probing.toolLengthDesc, DText='Probe Z downward onto the touch plate / fixture to establish the tool length offset.'}"
                        FontSize="11" Foreground="{DynamicResource Sender.Text.Primary}" TextWrapping="Wrap" MaxWidth="360" HorizontalAlignment="Left"/>
 
-            <CheckBox Content="{loc:Loc module.probing.probeFixture, DText='Probe fixture @ G59.3'}" IsChecked="{Binding ProbeFixture}" FontSize="11" />
-            <CheckBox Content="{loc:Loc module.probing.establishReference, DText='Establish reference offset'}" IsChecked="{Binding ReferenceToolOffset}" FontSize="11" />
+            <!-- Establish reference offset is a grblHAL feature ($TLR). Hide it on
+                 classic grbl, where it cannot persist and must not be selectable. -->
+            <CheckBox Content="{loc:Loc module.probing.establishReference, DText='Establish reference offset'}"
+                      IsChecked="{Binding ReferenceToolOffset}" IsVisible="{Binding CanReferenceToolOffset}" FontSize="11" />
 
-            <StackPanel Orientation="Horizontal" Spacing="6">
+            <!-- Tool-table storage exists only on grblHAL boards that report slots. -->
+            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasToolTable}">
                 <TextBlock Text="{loc:Loc module.probing.withTool, DText='with tool:'}" FontSize="11" Foreground="{DynamicResource Sender.Text.Primary}" VerticalAlignment="Center" />
                 <ComboBox ItemsSource="{Binding ToolChoices}"
                           SelectedItem="{Binding SelectedToolChoice, Mode=TwoWay}"
@@ -64,11 +67,12 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                            FontSize="10" Foreground="{DynamicResource Sender.Text.Muted.Alt}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="140" />
             </StackPanel>
 
-            <CheckBox Content="{loc:Loc module.probing.setCoordSystem, DText='Set coordinate system or offset'}" IsChecked="{Binding AddAction}" FontSize="11" />
+            <CheckBox Content="{loc:Loc module.probing.setCoordSystem, DText='Set coordinate system or offset'}"
+                      IsChecked="{Binding AddAction}" IsEnabled="{Binding CanToggleAddAction}" FontSize="11" />
+            <TextBlock IsVisible="{Binding ToolLengthCoordinateActionForced}"
+                       Text="{loc:Loc module.probing.classicCoordinateActionHint, DText='Classic grbl has no tool-length reference or tool table, so the probe must write a coordinate system or offset.'}"
+                       FontSize="10" Foreground="{DynamicResource Sender.Text.Muted.Alt}" TextWrapping="Wrap" MaxWidth="360" HorizontalAlignment="Left" />
 
-            <TextBlock IsVisible="{Binding ProbeFixture}" Text="{loc:Loc module.probing.fixtureProbing, DText='Fixture probing rapids to the fixture origin (0,0) and probes from there;'}"
-                           FontSize="10" Foreground="{DynamicResource Sender.Text.Muted.Alt}" TextWrapping="Wrap" MaxWidth="360" HorizontalAlignment="Left" />
-            
             <StackPanel Spacing="4" IsVisible="{Binding AddAction}">
                 <Grid ColumnDefinitions="110,120" Width="230" HorizontalAlignment="Left">
                     <TextBlock Text="{loc:Loc module.probing.workpieceHeight, DText='Workpiece height:'}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0" />
