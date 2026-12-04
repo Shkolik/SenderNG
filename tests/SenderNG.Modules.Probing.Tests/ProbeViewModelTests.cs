@@ -523,6 +523,72 @@ public class ProbeViewModelTests : IDisposable
     }
 
     [Fact]
+    public void Offset_controls_are_enabled_only_when_the_height_map_will_write_one()
+    {
+        var vm = new ProbeViewModel(new ClassicGrblService(), _settings);
+
+        Assert.True(vm.OffsetControlsEnabled); // Tool length always writes/selects one
+        vm.SelectedTool = ProbingType.HeightMap;
+        Assert.False(vm.OffsetControlsEnabled);
+        vm.HmSetToolOffset = true;
+        Assert.True(vm.OffsetControlsEnabled);
+        vm.SelectedTool = ProbingType.ToolLength;
+        Assert.True(vm.OffsetControlsEnabled);
+    }
+
+    [Fact]
+    public async Task Height_map_sets_work_Z_zero_with_G10_when_requested()
+    {
+        var demo = await ConnectDemoAsync();
+        var recording = new RecordingGrblService(demo);
+        var vm = new ProbeViewModel(recording, _settings)
+        {
+            SelectedTool = ProbingType.HeightMap,
+            HmSetToolOffset = true,
+        };
+        vm.CoordMode = CoordinateMode.G10;
+
+        await vm.StartAsync();
+
+        Assert.True(vm.HasHeightMap, vm.LastResult);
+        Assert.Contains(recording.Lines, l => l.StartsWith("G53G0X", StringComparison.Ordinal));
+        Assert.Contains("G10L20P1Z0", recording.Lines);
+        Assert.True(recording.RefreshCalls >= 1);
+    }
+
+    [Fact]
+    public async Task Height_map_sets_work_Z_zero_with_G92_when_selected()
+    {
+        var demo = await ConnectDemoAsync();
+        var recording = new RecordingGrblService(demo);
+        var vm = new ProbeViewModel(recording, _settings)
+        {
+            SelectedTool = ProbingType.HeightMap,
+            HmSetToolOffset = true,
+        };
+        vm.CoordMode = CoordinateMode.G92;
+
+        await vm.StartAsync();
+
+        Assert.True(vm.HasHeightMap, vm.LastResult);
+        Assert.Contains("G92Z0", recording.Lines);
+    }
+
+    [Fact]
+    public void Height_map_hides_measure_and_falls_back_to_G10()
+    {
+        var vm = new ProbeViewModel(new ClassicGrblService(), _settings);
+
+        vm.SelectedTool = ProbingType.HeightMap;
+        Assert.False(vm.MeasureAllowed);
+        vm.CoordMode = CoordinateMode.Measure; // rejected: no meaningful measure on a map
+        Assert.Equal(CoordinateMode.G10, vm.CoordMode);
+
+        vm.SelectedTool = ProbingType.ToolLength;
+        Assert.True(vm.MeasureAllowed);
+    }
+
+    [Fact]
     public async Task Height_map_apply_requires_a_map_first()
     {
         var demo = await ConnectDemoAsync();

@@ -604,10 +604,14 @@ public class ProbeViewModel : ViewModelBase
                 OnPropertyChanged(nameof(IsCenter));
                 OnPropertyChanged(nameof(IsRotation));
                 OnPropertyChanged(nameof(IsHeightMap));
+                OnPropertyChanged(nameof(MeasureAllowed));
+                if (IsHeightMap && _coordMode == CoordinateMode.Measure)
+                    CoordMode = CoordinateMode.G10;
                 OnPropertyChanged(nameof(IsPreview3DVisible));
                 OnPropertyChanged(nameof(IsEdgeFinder));
                 OnPropertyChanged(nameof(IsEdgeSelectorVisible));
                 OnPropertyChanged(nameof(RotationOriginEnabled));
+                OnPropertyChanged(nameof(OffsetControlsEnabled));
                 OnPropertyChanged(nameof(SelectedToolIndex));
                 OnPropertyChanged(nameof(AddAction));
                 OnPropertyChanged(nameof(ToolLengthCoordinateActionForced));
@@ -623,6 +627,11 @@ public class ProbeViewModel : ViewModelBase
     public bool IsCenter => SelectedTool == ProbingType.CenterFinder;
     public bool IsRotation => SelectedTool == ProbingType.Rotation;
     public bool IsHeightMap => SelectedTool == ProbingType.HeightMap;
+
+    /// <summary>The shared "Measure" mode is hidden for the height map: it would
+    /// skip the only write the map can make, which the action checkbox already
+    /// controls explicitly.</summary>
+    public bool MeasureAllowed => !IsHeightMap;
 
     /// <summary>True while a height-map renderer module is registered AND enabled
     /// for the active profile: its per-profile Modules visibility flag (App
@@ -1063,7 +1072,20 @@ public class ProbeViewModel : ViewModelBase
     }
     public bool HmLockXY { get => _hmLockXY; set => SetField(ref _hmLockXY, value); }
     public bool HmAddPause { get => _hmAddPause; set => SetField(ref _hmAddPause, value); }
-    public bool HmSetToolOffset { get => _hmSetToolOffset; set => SetField(ref _hmSetToolOffset, value); }
+    public bool HmSetToolOffset
+    {
+        get => _hmSetToolOffset;
+        set
+        {
+            if (SetField(ref _hmSetToolOffset, value))
+                OnPropertyChanged(nameof(OffsetControlsEnabled));
+        }
+    }
+
+    /// <summary>The shared "Set offset" group is meaningful only when a probe
+    /// actually writes an offset. On the height-map tab that is exactly the
+    /// "set work Z zero after probing" checkbox; every other tab always uses it.</summary>
+    public bool OffsetControlsEnabled => !IsHeightMap || HmSetToolOffset;
 
     public HeightMap? HeightMapData { get; private set; }
 
@@ -1097,6 +1119,11 @@ public class ProbeViewModel : ViewModelBase
         get => _coordMode;
         set
         {
+            // Measure is meaningless for the height map: the action is either a
+            // work zero or nothing, and "nothing" is the checkbox itself.
+            if (value == CoordinateMode.Measure && !MeasureAllowed)
+                value = CoordinateMode.G10;
+
             if (SetField(ref _coordMode, value))
             {
                 // The radio IsChecked bindings read these computed flags; without
@@ -1898,13 +1925,44 @@ public class ProbeViewModel : ViewModelBase
 
         if (HmSetToolOffset)
         {
-            var zProbe = new ProbeProgramBuilder(Snapshot());
-            zProbe.BuildToolLength(probeFixture: false);
-            var zResult = await RunAsync(zProbe);
-            if (zResult.Success && zResult.Positions.Count > 0)
+            // The map is stored relative to the FIRST point, so that is where the
+            // work zero belongs: the local origin then has the same height as the
+            // work origin and Apply can add the deltas directly. The map ended at
+            // the last point, so move back to the first probe's machine XY at the
+            // safe start Z, touch the surface there, and zero only then.
+            // G10 L20 / G92 mean "current point reads 0" and account for any
+            // active TLO; an absolute G10 L2 offset would not.
+            var cmd = CoordMode switch
             {
-                map.ZOffset = Math.Round(z0 - zResult.Positions[0][2], 3);
-                await _grbl.SendAsync($"G10L2P{(int)CoordinateSystem}Z{ProbeMath.Fmt(zResult.Positions[0][2])}");
+                CoordinateMode.G10 => $"G10L20P{(int)CoordinateSystem}Z0",
+                CoordinateMode.G92 => "G92Z0",
+                _ => string.Empty,
+            };
+            if (cmd.Length > 0)
+            {
+                var first = Pos.From(result.Positions[0]);
+                try
+                {
+                    await _grbl.SendAsync($"G53G0Z{ProbeMath.Fmt(start.Z)}");
+                    await _grbl.SendAsync(
+                        $"G53G0X{ProbeMath.Fmt(first.X)}Y{ProbeMath.Fmt(first.Y)}");
+
+                    var zProbe = new ProbeProgramBuilder(Snapshot());
+                    zProbe.BuildToolLength(probeFixture: false);
+                    var zResult = await RunAsync(zProbe);
+                    if (zResult.Success && zResult.Positions.Count > 0)
+                    {
+                        var contactZ = zResult.Positions[0][2];
+                        await _grbl.SendAsync(cmd);
+                        map.ZOffset = Math.Round(z0 - contactZ, 3);
+                        // Pull $# back so the Offsets table reflects the new zero.
+                        await RefreshWorkParametersAsync();
+                    }
+                }
+                finally
+                {
+                    await RestoreAfterToolLengthAsync(start.Z);
+                }
             }
         }
 

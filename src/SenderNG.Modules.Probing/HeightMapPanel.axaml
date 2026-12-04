@@ -87,7 +87,9 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                     <CheckBox Content="{loc:Loc module.probing.lockXY, DText='Lock X/Y grid size'}" IsChecked="{Binding HmLockXY}" FontSize="11" />
                     <CheckBox Content="{loc:Loc module.probing.addPause, DText='Add pause between points'}" IsChecked="{Binding HmAddPause}" FontSize="11"
                               ToolTip.Tip="{loc:Loc module.probing.addPauseHint, DText='Wait for cycle start between probe points'}" />
-                    <CheckBox Content="{loc:Loc module.probing.setToolOffset, DText='Set tool offset after probing'}" IsChecked="{Binding HmSetToolOffset}" FontSize="11" />
+                    <CheckBox Content="{loc:Loc module.probing.setToolOffset, DText='Set work offset'}" IsChecked="{Binding HmSetToolOffset}" FontSize="11" />
+                    <TextBlock Text="{loc:Loc module.probing.setToolOffsetHint, DText='Uses the first probed point as the work Z origin.'}"
+                               FontSize="10" Foreground="{DynamicResource Sender.Text.Muted.Alt}" TextWrapping="Wrap" MaxWidth="360" HorizontalAlignment="Left" />
                 </StackPanel>
             </Border>
 

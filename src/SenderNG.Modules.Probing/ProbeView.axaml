@@ -93,14 +93,33 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                 <ControlTemplate>
                     <Border x:Name="Root" CornerRadius="0" BorderThickness="1" Padding="10,6"
                             Background="{DynamicResource Sender.Bg.Button}" BorderBrush="{DynamicResource Sender.Border.Input}">
-                        <ContentPresenter Content="{TemplateBinding Content}" />
+                        <ContentPresenter Content="{TemplateBinding Content}"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          FontWeight="{TemplateBinding FontWeight}" />
                     </Border>
                 </ControlTemplate>
             </Setter>
         </Style>
+        <Style Selector="RadioButton.tool:checked">
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
         <Style Selector="RadioButton.tool:checked /template/ Border#Root">
             <Setter Property="Background" Value="{DynamicResource Sender.Bg.Selected}" />
             <Setter Property="BorderBrush" Value="{DynamicResource Sender.Border.Selected}" />
+        </Style>
+        <!-- The custom tool template ignores Fluent's disabled visuals, so give
+             the Set-offset group the same disabled fill/text as a normal control
+             when it is switched off on the height-map tab. The selector style
+             still wins over :checked while disabled. -->
+        <Style Selector="RadioButton.tool:disabled">
+            <Setter Property="Foreground" Value="{DynamicResource Sender.Text.Disabled}" />
+        </Style>
+        <Style Selector="RadioButton.tool:disabled /template/ Border#Root">
+            <Setter Property="Background" Value="{DynamicResource TextControlBackgroundDisabled}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource TextControlBorderBrushDisabled}" />
+        </Style>
+        <Style Selector="Border.offsetGroup[IsEnabled=False] TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource Sender.Text.Disabled}" />
         </Style>
         <!-- Edge/corner selector buttons: flat squares filling their cell (jog-widget style) -->
         <Style Selector="RadioButton.edge">
@@ -399,8 +418,9 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                                      coordinate system — the selector is only
                                      meaningful for G10). Shared by every tab,
                                      rendered here under the tool's controls. -->
-                                <Border Margin="0,10,0,0" Padding="6" CornerRadius="0" Background="{DynamicResource Sender.Bg.Panel}"
+                                <Border Classes="offsetGroup" Margin="0,10,0,0" Padding="6" CornerRadius="0" Background="{DynamicResource Sender.Bg.Panel}"
                                         BorderBrush="{DynamicResource Sender.Border}" BorderThickness="1"
+                                        IsEnabled="{Binding $parent[TabControl].DataContext.OffsetControlsEnabled}"
                                         DataContext="{Binding $parent[TabControl].DataContext}">
                                     <StackPanel Spacing="4">
                                         <TextBlock Text="{loc:Loc module.probing.setOffset, DText='Set offset'}"
@@ -414,7 +434,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                                                          HorizontalContentAlignment="Center" />
                                             <RadioButton Classes="tool"
                                                          Content="{loc:Loc module.probing.measure, DText='Measure'}" FontSize="11"
-                                                         IsChecked="{Binding IsCoordMeasure}" Height="28" MinHeight="28"
+                                                         IsChecked="{Binding IsCoordMeasure}" IsVisible="{Binding MeasureAllowed}"
+                                                         Height="28" MinHeight="28"
                                                          HorizontalContentAlignment="Center" />
                                             <TextBlock Classes="fld" Text="{loc:Loc module.probing.system, DText='System:'}"
                                                        Margin="8,0,4,0" VerticalAlignment="Center" />
