@@ -46,6 +46,7 @@ using SenderNG.Modules.Probing.Localization;
 using SenderNG.Modules.Probing.ViewModels;
 using SenderNG.Core.Commands;
 using SenderNG.Core.Localization;
+using SenderNG.Core.Models;
 using SenderNG.Core.Modules;
 using SenderNG.Modules.Probing.Core;
 
@@ -72,6 +73,10 @@ public class ProbeViewModel : ViewModelBase
     private readonly IMacroCatalog? _macroCatalog;
     private Dictionary<string, bool> _enabledTools;
     private CancellationTokenSource? _cts;
+
+    /// <summary>Distance mode / units the controller was in when the probe session
+    /// started, restored after every generated program instead of forcing G90.</summary>
+    private ModalState? _modalBeforeProbe;
 
     /// <summary>Session-scoped proof that the operator verified the probe; ioSender's ProbeVerified.</summary>
     private bool _probeVerified;
@@ -1185,6 +1190,19 @@ public class ProbeViewModel : ViewModelBase
                 }
             }
 
+            // Capture the modal state the operator is actually in. The generated
+            // programs are millimetre-based, so refuse inch mode rather than feed
+            // 10 "mm" as 10 inches; save G90/G91 so the program can restore the
+            // operator's choice instead of forcing absolute mode.
+            _modalBeforeProbe = await ReadProbeModalAsync();
+            if (_modalBeforeProbe is { IsMetric: false })
+            {
+                LastResult = LocText.Resolve(
+                    "module.probing.requiresMetric",
+                    "Probing requires millimetre mode (G21). Switch the controller to mm and try again.");
+                return;
+            }
+
             var start = CurrentPosition();
 
             switch (SelectedTool)
@@ -1345,10 +1363,46 @@ public class ProbeViewModel : ViewModelBase
         }
     }
 
+    /// <summary>Reads units/distance mode via <c>$G</c>; null when the controller
+    /// doesn't answer (the probe still runs, restoring G90 as the safe default).</summary>
+    private async Task<ModalState?> ReadProbeModalAsync()
+    {
+        try
+        {
+            return await _grbl.ReadModalStateAsync();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private async Task<ProbeRunResult> RunAsync(ProbeProgramBuilder builder)
     {
         _probeProgramRan = true;
-        var result = await _runner.ExecuteAsync(builder.Lines, _cts!.Token);
+        ProbeRunResult result;
+        try
+        {
+            result = await _runner.ExecuteAsync(builder.Lines, _cts!.Token);
+        }
+        finally
+        {
+            // Every generated program switches to G91 and never restores it. Put
+            // the operator's own distance mode back (G90 OR G91) rather than
+            // forcing absolute mode, even when the probe failed or was cancelled.
+            var restore = _modalBeforeProbe is { } modal
+                ? $"{(modal.IsMetric ? "G21" : "G20")} {(modal.IsAbsolute ? "G90" : "G91")}"
+                : "G90";
+            try
+            {
+                await _grbl.SendAsync(restore);
+            }
+            catch
+            {
+                // Best effort: a failed restore must not mask the probe result.
+            }
+        }
+
         _probeProgramSucceeded &= result.Success;
         if (!result.Success)
             LastResult = LocText.Format("module.probing.failed", "Probing failed: {0}", result.Error);
