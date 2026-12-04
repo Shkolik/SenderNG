@@ -110,6 +110,14 @@ public class MainViewModel : ViewModelBase, IDisposable
     private IGrblService _grbl;
     private readonly CNC.Core.GrblInfoState _info;
     private string _status = string.Empty;
+    /// <summary>error:&lt;n&gt; currently shown in the status bar, and when it
+    /// arrived. Cleared once the controller reports Idle after a short grace
+    /// period so a transient command rejection doesn't linger for the session.</summary>
+    private string? _transientError;
+    private DateTime _transientErrorAt;
+    /// <summary>Pending auto-clear for an informational status ("Home sent",
+    /// "MDI: …", "Saved …"); restarted on every new Status value.</summary>
+    private CancellationTokenSource? _statusClearCts;
     private bool _isConnected;
     private RealGrblService? _networkService;
     private EventHandler? _connectionChangedHandler;
@@ -697,7 +705,7 @@ public class MainViewModel : ViewModelBase, IDisposable
                 _linesSubscription = _grbl.ReceivedLines.Subscribe(line =>
                 {
                     if (TryDescribeError(line, out var message))
-                        UiThread.Post(() => Status = message);
+                        UiThread.Post(() => ShowTransientError(message));
                 });
 
                 _workParametersSubscription?.Dispose();
@@ -803,9 +811,44 @@ public class MainViewModel : ViewModelBase, IDisposable
         get => _status;
         private set
         {
-            if (SetField(ref _status, value))
-                OnPropertyChanged(nameof(Message));
+            if (!SetField(ref _status, value))
+                return;
+            OnPropertyChanged(nameof(Message));
+            ScheduleStatusClear(value);
         }
+    }
+
+    /// <summary>Informational statuses ("Home sent", "MDI: …", "Saved …") are
+    /// transient: clear them a few seconds after they stop being the newest
+    /// message. Persistent guidance ("Not connected", ALARM) is left alone; the
+    /// error path has its own faster clear once the controller is Idle again.</summary>
+    private void ScheduleStatusClear(string value)
+    {
+        _statusClearCts?.Cancel();
+        _statusClearCts = null;
+
+        if (string.IsNullOrEmpty(value) || !IsConnected)
+            return;
+        if (value.StartsWith("ALARM", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        var cts = new CancellationTokenSource();
+        _statusClearCts = cts;
+        _ = Task.Delay(TimeSpan.FromSeconds(5), cts.Token).ContinueWith(
+            _ =>
+            {
+                UiThread.Post(() =>
+                {
+                    if (!ReferenceEquals(_statusClearCts, cts))
+                        return;
+                    _statusClearCts = null;
+                    if (string.Equals(Status, value, StringComparison.Ordinal))
+                        Status = string.Empty;
+                });
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.None,
+            TaskScheduler.Default);
     }
 
     /// <summary>Status-bar message — the live transient status/alarm line.</summary>
@@ -1929,6 +1972,38 @@ public class MainViewModel : ViewModelBase, IDisposable
         if (state is null) return;
         ApplyMachineState(state.Status, state.AlarmCode);
         UpdateSignals(state);
+        ClearTransientErrorOnIdle(state.Status);
+    }
+
+    /// <summary>Shows a controller error line in the status bar and remembers it so
+    /// it can be cleared once the machine is usable again.</summary>
+    private void ShowTransientError(string message)
+    {
+        _transientError = message;
+        _transientErrorAt = DateTime.UtcNow;
+        Status = message;
+    }
+
+    /// <summary>A command rejection is a transient condition: once the controller
+    /// has been Idle for a moment, remove the message — but only while it is still
+    /// the message on screen (an alarm/program/status update wins). The one-second
+    /// grace keeps a genuine error visible long enough to read instead of clearing
+    /// it on the next 200 ms poll.</summary>
+    private void ClearTransientErrorOnIdle(string status)
+    {
+        if (_transientError is null)
+            return;
+        if (!status.StartsWith("Idle", StringComparison.OrdinalIgnoreCase))
+            return;
+        if (DateTime.UtcNow - _transientErrorAt < TimeSpan.FromSeconds(1))
+            return;
+        if (!string.Equals(Status, _transientError, StringComparison.Ordinal))
+        {
+            _transientError = null;
+            return;
+        }
+        _transientError = null;
+        Status = string.Empty;
     }
 
     private void UpdateSignals(MachineState state)
