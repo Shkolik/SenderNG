@@ -321,7 +321,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                         <Button Command="{Binding CycleStartCommand}" ToolTip.Tip="{loc:HotkeyTip app.cycle.startTip, cycle.start}" CornerRadius="0" Background="{DynamicResource Sender.Bg.Button}" Foreground="{DynamicResource Sender.Text.OnButton}" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" Padding="8,0" FontSize="11" Height="28" MinHeight="28" VerticalAlignment="Center" VerticalContentAlignment="Center">
                             <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                                 <PathIcon Data="M6 5 L14 10 L6 15 Z" Width="12" Height="12" Foreground="{DynamicResource Sender.Text.OnButton}" VerticalAlignment="Center" />
-                                <TextBlock Text="{loc:Loc app.cycle.start}" Foreground="{DynamicResource Sender.Text.OnButton}" FontSize="11" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding CycleStartText}" Foreground="{DynamicResource Sender.Text.OnButton}" FontSize="11" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
                         <Button Command="{Binding FeedHoldCommand}" ToolTip.Tip="{loc:HotkeyTip app.cycle.feedHoldTip, cycle.hold}" CornerRadius="0" Background="{DynamicResource Sender.Bg.Button}" Foreground="{DynamicResource Sender.Text.OnButton}" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" Padding="8,0" FontSize="11" Height="28" MinHeight="28" VerticalAlignment="Center" VerticalContentAlignment="Center">
@@ -464,6 +464,106 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                 <TextBlock Grid.Column="2" Text="{Binding RunTime}" FontSize="10" Foreground="{DynamicResource Sender.Text.Secondary}" VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" />
                 <TextBlock Grid.Column="3" Text="{Binding StatusBarJogStep}" MinWidth="95" FontSize="10" Foreground="{DynamicResource Sender.Text.Secondary}" VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" />
             </Grid>
+        </Border>
+
+        <!-- Row1-2: tool-change cards. Last children of the root grid, so no center tab,
+             flyout drawer or plugin widget can cover them; the menu bar and the status bar
+             stay visible so the machine state and the last message are never hidden. The
+             run card is a view of the controller's Hold — it closes when the hold is
+             released by the sender OR a pendant, and has no dismiss action. -->
+        <Border Grid.Row="1" Grid.RowSpan="2" Grid.Column="0" Grid.ColumnSpan="4"
+                Background="{DynamicResource Sender.Overlay.Scrim}"
+                IsVisible="{Binding IsRunPromptVisible}">
+            <Border Background="{DynamicResource Sender.Bg.Panel}"
+                    BorderBrush="{DynamicResource Sender.Warn.Border}" BorderThickness="2"
+                    MaxWidth="460" Padding="18" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel Spacing="12">
+                    <!-- Tool row: "T1   1 of 5". A bare program pause has no tool, so the
+                         row disappears and the message alone carries the card. -->
+                    <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding RunPromptHasTool}">
+                        <TextBlock Text="{loc:Loc app.toolChange.toolLabel, DText='Tool'}" FontSize="14" FontWeight="Bold"
+                                   VerticalAlignment="Bottom" Margin="0,0,0,4"
+                                   Foreground="{DynamicResource Sender.Text.Primary}" />
+                        <TextBlock Text="{Binding RunPromptTitle}" FontSize="30" FontWeight="Bold"
+                                   Foreground="{DynamicResource Sender.Warn.Text}" />
+                        <TextBlock Text="{Binding RunPromptProgress}" FontSize="12" Margin="0,0,0,6"
+                                   VerticalAlignment="Bottom" Foreground="{DynamicResource Sender.Text.Secondary}" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding RunPromptMessage}" TextWrapping="Wrap" FontSize="13"
+                               Foreground="{DynamicResource Sender.Text.Primary}" />
+                    <TextBlock Text="{Binding RunPromptNote}" IsVisible="{Binding HasRunPromptNote}"
+                               TextWrapping="Wrap" FontSize="11"
+                               Foreground="{DynamicResource Sender.Text.Secondary}" />
+                    <!-- Same buttons as the cycle bar, same commands, same tooltips: the two
+                         surfaces can never disagree. Resume is the ordinary action (grey),
+                         Stop cancels the cycle (accent). -->
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                        <Button Command="{Binding CycleStartCommand}"
+                                ToolTip.Tip="{loc:HotkeyTip app.cycle.startTip, cycle.start}"
+                                CornerRadius="0" Background="{DynamicResource Sender.Bg.Button}"
+                                Foreground="{DynamicResource Sender.Text.OnButton}"
+                                BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1"
+                                Padding="8,0" FontSize="11" Height="28" MinHeight="28"
+                                VerticalAlignment="Center" VerticalContentAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                <PathIcon Data="M6 5 L14 10 L6 15 Z" Width="12" Height="12"
+                                          Foreground="{DynamicResource Sender.Text.OnButton}" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding CycleStartText}" Foreground="{DynamicResource Sender.Text.OnButton}"
+                                           FontSize="11" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button Command="{Binding PromptStopCommand}"
+                                ToolTip.Tip="{loc:HotkeyTip app.cycle.stopTip, cycle.stop}"
+                                CornerRadius="0" Background="{DynamicResource Sender.Accent}"
+                                Foreground="{DynamicResource Sender.Text.OnAccent}"
+                                BorderBrush="{DynamicResource Sender.Accent.Border}" BorderThickness="1"
+                                Padding="8,0" FontSize="11" Height="28" MinHeight="28"
+                                VerticalAlignment="Center" VerticalContentAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                <PathIcon Data="M5 5 L11 5 L11 11 L5 11 Z" Width="12" Height="12"
+                                          Foreground="{DynamicResource Sender.Text.OnAccent}" VerticalAlignment="Center" />
+                                <TextBlock Text="{loc:Loc app.cycle.stop}" Foreground="{DynamicResource Sender.Text.OnAccent}"
+                                           FontSize="11" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Border>
+
+        <!-- Load-time tool-change question: the same card surface, answered before a file
+             with M6 is loaded. Nothing is running here, so it can be a plain question. -->
+        <Border Grid.Row="1" Grid.RowSpan="2" Grid.Column="0" Grid.ColumnSpan="4"
+                Background="{DynamicResource Sender.Overlay.Scrim}"
+                IsVisible="{Binding IsLoadPromptVisible}">
+            <Border Background="{DynamicResource Sender.Bg.Panel}"
+                    BorderBrush="{DynamicResource Sender.Warn.Border}" BorderThickness="2"
+                    MaxWidth="460" Padding="20" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="{Binding LoadPromptHeadline}" FontSize="15" FontWeight="Bold"
+                               TextWrapping="Wrap" Foreground="{DynamicResource Sender.Text.Primary}" />
+                    <TextBlock Text="{Binding LoadPromptBody}" TextWrapping="Wrap" FontSize="12"
+                               Foreground="{DynamicResource Sender.Text.Primary}" />
+                    <TextBlock Text="{Binding LoadPromptCheckHint}" TextWrapping="Wrap" FontSize="11"
+                               Foreground="{DynamicResource Sender.Text.Secondary}" />
+                    <CheckBox Content="{loc:Loc app.toolChange.remember, DText='Remember for this machine'}"
+                              IsChecked="{Binding RememberToolChangeChoice, Mode=TwoWay}" FontSize="11" CornerRadius="0" />
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                        <Button Content="{loc:Loc app.toolChange.cancel, DText='Cancel'}"
+                                Command="{Binding LoadPromptCancelCommand}" IsCancel="True" CornerRadius="0" Height="28" MinHeight="28" Padding="14,0"
+                                Background="{DynamicResource Sender.Bg.Button}" Foreground="{DynamicResource Sender.Text.OnButton}"
+                                BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" VerticalContentAlignment="Center" />
+                        <Button Content="{loc:Loc app.toolChange.proceed, DText='Proceed (send M6)'}"
+                                Command="{Binding LoadPromptProceedCommand}" CornerRadius="0" Height="28" MinHeight="28" Padding="14,0"
+                                Background="{DynamicResource Sender.Bg.Button}" Foreground="{DynamicResource Sender.Text.OnButton}"
+                                BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" VerticalContentAlignment="Center" />
+                        <Button Content="{loc:Loc app.toolChange.convert, DText='Convert to pauses'}"
+                                Command="{Binding LoadPromptConvertCommand}" CornerRadius="0" Height="28" MinHeight="28" Padding="14,0"
+                                Background="{DynamicResource Sender.Accent}" Foreground="{DynamicResource Sender.Text.OnAccent}"
+                                BorderBrush="{DynamicResource Sender.Accent.Border}" BorderThickness="1" VerticalContentAlignment="Center" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
         </Border>
 
     </Grid>

@@ -294,9 +294,21 @@ public class Excellon2GCode
             target.Y = 0d;
             target.Z = parameters.ZHome;
             sb.AppendLine("G0" + PosToParams(target));
-            sb.AppendLine(string.Format("M6 (MSG, {0} mm {1})",
+            // Tool change: M6 for the ports that implement it, or the program pause the
+            // CAM's own message describes — the latter runs on any grbl (see the
+            // machine profile's tool-change mode).
+            var toolChangeMessage = string.Format("(MSG, {0} mm {1})",
                 (t.Diameter < parameters.ToolDiameter ? t.Diameter : parameters.ToolDiameter).ToInvariantString(),
-                t.Diameter < parameters.ToolDiameter ? "drill" : "mill"));
+                t.Diameter < parameters.ToolDiameter ? "drill" : "mill");
+            if (parameters.ToolChangeToPause)
+            {
+                sb.AppendLine(toolChangeMessage);
+                sb.AppendLine("M0");
+            }
+            else
+            {
+                sb.AppendLine("M6 " + toolChangeMessage);
+            }
             sb.AppendLine("M3S" + parameters.RPM.ToInvariantString());
             sb.AppendLine("G4P1");
             target.Z = parameters.ZRapids;

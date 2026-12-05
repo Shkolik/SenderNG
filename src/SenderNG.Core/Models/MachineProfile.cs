@@ -131,6 +131,15 @@ public class MachineProfile
     /// <summary>Tool slots the Offsets/WorkParameters/Probe grids show (was the per-mode VisibleTools).</summary>
     public int VisibleTools { get; set; } = 8;
 
+    /// <summary>
+    /// How this machine handles the tool changes a CAM file asks for. <see cref="ToolChangeMode.Ask"/>
+    /// is the unset default: the first file with tool changes asks the operator and the
+    /// answer can be remembered here. Stored per machine because the capability belongs to
+    /// the machine, not to a firmware fingerprint — swapping the controller behind the same
+    /// gantry does not make an ATC appear.
+    /// </summary>
+    public ToolChangeMode ToolChangeMode { get; set; } = ToolChangeMode.Ask;
+
     /// <summary>Module visibility for this machine (was the per-mode ModulesVisibility).</summary>
     public Dictionary<string, bool> Modules { get; set; } = new();
 

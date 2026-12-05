@@ -92,6 +92,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
             <SolidColorBrush x:Key="Sender.Plot.Status">#b03030</SolidColorBrush>
             <SolidColorBrush x:Key="Sender.Overlay.Busy">#99ffffff</SolidColorBrush>
             <SolidColorBrush x:Key="Sender.Overlay.Pressed">#22000000</SolidColorBrush>
+            <SolidColorBrush x:Key="Sender.Overlay.Scrim">#66000000</SolidColorBrush>
             <SolidColorBrush x:Key="Sender.Signal.Dot">#ff0000</SolidColorBrush>
 
             <!-- Fluent bridge: pinned FluentTheme chrome for inputs, menus and popups.
@@ -205,6 +206,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
             <SolidColorBrush x:Key="Sender.Plot.Status">#b03030</SolidColorBrush>
             <SolidColorBrush x:Key="Sender.Overlay.Busy">#99ffffff</SolidColorBrush>
             <SolidColorBrush x:Key="Sender.Overlay.Pressed">#22000000</SolidColorBrush>
+            <SolidColorBrush x:Key="Sender.Overlay.Scrim">#99000000</SolidColorBrush>
             <SolidColorBrush x:Key="Sender.Signal.Dot">#ff0000</SolidColorBrush>
 
             <!-- Fluent bridge: "Soft graphite" chrome mirroring the Light dictionary's

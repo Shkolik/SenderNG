@@ -1,8 +1,5 @@
 /*
- * ProgramSettingsView.axaml.cs
- */
-
-/*
+ProgramSettingsView.axaml.cs - Program module settings leaf
 
 Copyright (c) 2026 Andrew Shkolik
 
@@ -36,6 +33,9 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using SenderNG.Services;
 
 namespace SenderNG.Modules.Fixed;
 
@@ -44,5 +44,11 @@ public partial class ProgramSettingsView : UserControl
     public ProgramSettingsView()
     {
         InitializeComponent();
+        // The setter coordinates are TextBoxes marked Classes="num": reject anything
+        // that can never parse (letters, exponents, a second separator) before it shows,
+        // and drop a pasted payload that would not survive the same gate. The binding's
+        // NumericText converter is the commit-time backstop.
+        AddHandler(InputElement.TextInputEvent, NumericInputFilter.OnTextInput, RoutingStrategies.Tunnel);
+        AddHandler(TextBox.PastingFromClipboardEvent, NumericInputFilter.OnPasting, RoutingStrategies.Bubble);
     }
 }

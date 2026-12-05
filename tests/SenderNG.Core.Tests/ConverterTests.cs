@@ -117,8 +117,31 @@ public class ConverterTests
     }
 
     [Fact]
-    public void Excellon_oversized_tool_emits_helical_g2_instead_of_g81()
+    public void Excellon_pause_output_replaces_m6_with_a_tool_change_pause()
     {
+        const string drl =
+            "M48\n" +
+            "METRIC\n" +
+            "T01C2.4\n" +
+            "%\n" +
+            "T01\n" +
+            "X1.5Y1.5\n" +
+            "M95\n";
+        var parameters = Defaults();
+        parameters.ToolChangeToPause = true;
+
+        var output = new Excellon2GCode().Convert(drl, parameters);
+
+        Assert.NotNull(output);
+        Assert.DoesNotContain("M6", output);
+        Assert.Contains("(MSG, 2.4 mm drill)", output);
+        Assert.Contains("M0", output);
+        // The pause lands after the retract and before the spindle starts.
+        Assert.True(output.IndexOf("M0") < output.IndexOf("M3S5000"));
+    }
+
+    [Fact]
+    public void Excellon_oversized_tool_emits_helical_g2_instead_of_g81()    {
         const string drl =
             "M48\n" +
             "METRIC\n" +

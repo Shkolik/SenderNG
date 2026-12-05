@@ -150,6 +150,13 @@ public class MainViewModel : ViewModelBase, IDisposable
     /// profile directly.</summary>
     private readonly IMachineKinematicsProvider? _kinematics;
 
+    // Load-time tool-change question: the shell card is the UI, this is its answer.
+    private TaskCompletionSource<CNC.Core.Services.ToolChangeLoadChoice?>? _toolChangeAnswer;
+    private bool _isLoadPromptVisible;
+    private string _loadPromptFileName = string.Empty;
+    private int _loadPromptCount;
+    private bool _rememberToolChangeChoice;
+
     public MainViewModel(
         IGrblService grbl,
         SettingsService settings,
@@ -255,6 +262,16 @@ public class MainViewModel : ViewModelBase, IDisposable
         StopCommand = new DelegateCommand(_ => StopMachine(),
             _ => IsMachineState("Hold") || IsMachineState("Run") || SessionActive);
         RewindCommand = new DelegateCommand(_ => Rewind(), _ => HasProgram && !SessionActive);
+
+        // Load-time tool-change question (the shell card). Answering completes the
+        // await in the open-file flow; Cancel is null so the file stays closed.
+        LoadPromptProceedCommand = new DelegateCommand(_ => AnswerToolChangeLoad(CNC.Core.Services.ToolChangeLoadChoice.Proceed));
+        LoadPromptConvertCommand = new DelegateCommand(_ => AnswerToolChangeLoad(CNC.Core.Services.ToolChangeLoadChoice.Convert));
+        LoadPromptCancelCommand = new DelegateCommand(_ => AnswerToolChangeLoad(null));
+        // Card Stop: a soft stop — end the run and release the pause hold, leaving the
+        // machine where it stands (no reset, no position loss).
+        PromptStopCommand = new DelegateCommand(_ => _ = PromptStopAsync(),
+            _ => _program is { IsToolChangePromptVisible: true });
         // Status bar buttons (ioSender semantics): Home -> $H, Unlock -> $X, Reset -> realtime 0x18.
         HomeCommand = new DelegateCommand(_ => _ = SendLineAsync("$H", "Home"));
         UnlockCommand = new DelegateCommand(_ => _ = SendLineAsync("$X", "Unlock"));
@@ -789,6 +806,80 @@ public class MainViewModel : ViewModelBase, IDisposable
     public string Title =>
         (IsDemo ? BaseTitleWithDemo : BaseTitleWithoutDemo) + ConnectionTitleSuffix + FileTitleSuffix;
 
+    // ---- tool-change cards: the run pause and the load-time question ----
+
+    /// <summary>True while the run is parked at a tool change: the controller is in Hold
+    /// and the line the streamer waits on is a program pause. Drives the shell card.</summary>
+    public bool IsRunPromptVisible => _program is { IsToolChangePromptVisible: true };
+
+    /// <summary>True when the card's pause is a tool change (a bare M0 pause has no tool).</summary>
+    public bool RunPromptHasTool => _program?.PendingToolChange is { HasTool: true };
+
+    /// <summary>"T2" for the card; empty when the CAM wrote no tool number (a plain pause).</summary>
+    public string RunPromptTitle =>
+        RunPromptHasTool ? $"T{_program!.PendingToolChange!.Tool}" : string.Empty;
+
+    /// <summary>The CAM's own message for this change; a plain pause says so.</summary>
+    public string RunPromptMessage =>
+        _program?.PendingToolChange?.Message is { Length: > 0 } message
+            ? message
+            : LocText.Resolve("app.toolChange.pause", "Program pause");
+
+    /// <summary>"2 of 5" — which change this is and how many the file has (empty for a plain pause).</summary>
+    public string RunPromptProgress =>
+        _program?.PendingToolChange is { Count: > 0 } prompt
+            ? LocText.Format("app.toolChange.progress", "{0} of {1}", prompt.Index, prompt.Count)
+            : string.Empty;
+
+    /// <summary>
+    /// The cycle bar's Start label, shared with the card's Resume button so the two can
+    /// never disagree: "Resume" while the run is paused, "Cycle start" otherwise.
+    /// </summary>
+    public string CycleStartText => _program is { IsPaused: true }
+        ? LocText.Resolve("app.cycle.resume", "Resume")
+        : LocText.Resolve("app.cycle.start", "Cycle start");
+
+    /// <summary>True when the card must say that a routine follows the change.</summary>
+    public bool HasRunPromptNote => IsRunPromptVisible && RunPromptHasTool && ToolSetterArmed;
+
+    /// <summary>The card's third line: what happens automatically on resume.</summary>
+    public string RunPromptNote => HasRunPromptNote
+        ? LocText.Resolve("app.toolChange.tloNote", "Tool-length routine will run on resume")
+        : string.Empty;
+
+    /// <summary>Profile says the setter routine will run for this machine: enabled,
+    /// usable numbers, and not an ATC (where the controller owns the change).</summary>
+    private bool ToolSetterArmed
+    {
+        get
+        {
+            var profile = _settingsService.Load();
+            if (profile.ToolChangeMode == CNC.Core.Services.ToolChangeMode.Native)
+                return false;
+            var config = CNC.Core.Services.ProgramConfigStore.Load(profile).ToToolSetter();
+            return config.Enabled && config.IsValid;
+        }
+    }
+
+    /// <summary>True while the load-time tool-change question is on screen.</summary>
+    public bool IsLoadPromptVisible => _isLoadPromptVisible;
+
+    public string LoadPromptHeadline => LocText.Format("app.toolChange.loadHeadline",
+        "{0} tool change(s) in {1}", _loadPromptCount, _loadPromptFileName);
+
+    public string LoadPromptBody => LocText.Resolve("app.toolChange.loadBody",
+        "This controller may not support M6. Convert them to program pauses: the same job, paused at each tool for a manual change, valid on any grbl.");
+
+    public string LoadPromptCheckHint => LocText.Resolve("app.toolChange.checkHint",
+        "Proceeding sends M6 to the controller. Check ($C) first validates the file without moving the machine.");
+
+    /// <summary>Remember the load answer in the machine profile (no question next time).</summary>
+    public bool RememberToolChangeChoice
+    {
+        get => _rememberToolChangeChoice;
+        set => SetField(ref _rememberToolChangeChoice, value);
+    }
+
     private string ConnectionTitleSuffix => IsConnected || IsDemo ? "" : Resolve("app.title.notConnectedSuffix", " - Not connected");
 
     private string BaseTitleWithDemo => Resolve("app.title.demo", "SenderNG (DEMO mode)");
@@ -1132,6 +1223,18 @@ public class MainViewModel : ViewModelBase, IDisposable
     public ICommand StopCommand { get; }
 
     public ICommand RewindCommand { get; }
+
+    /// <summary>Load-time tool-change question: send the program as written.</summary>
+    public ICommand LoadPromptProceedCommand { get; }
+
+    /// <summary>Load-time tool-change question: load an in-memory pause-only copy.</summary>
+    public ICommand LoadPromptConvertCommand { get; }
+
+    /// <summary>Load-time tool-change question: do not load the file.</summary>
+    public ICommand LoadPromptCancelCommand { get; }
+
+    /// <summary>Tool-change card: soft stop (end the run, release the pause hold).</summary>
+    public ICommand PromptStopCommand { get; }
 
     public ICommand HomeCommand { get; }
 
@@ -1576,6 +1679,77 @@ public class MainViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>
+    /// Resolves how this machine wants a program's tool changes handled. A profile that
+    /// already says (Native/Pause) answers without a question; <see cref="ToolChangeMode.Ask"/>
+    /// shows the card and the answer may be remembered into the profile. Null = the
+    /// operator cancelled, and the file is not loaded.
+    /// </summary>
+    private async Task<CNC.Core.Services.ToolChangeMode?> ResolveToolChangeModeAsync(
+        string fileName, int toolChanges)
+    {
+        var profile = _settingsService.Load();
+        if (profile.ToolChangeMode != CNC.Core.Services.ToolChangeMode.Ask)
+            return profile.ToolChangeMode;
+
+        _loadPromptFileName = fileName;
+        _loadPromptCount = toolChanges;
+        _rememberToolChangeChoice = false;
+        _toolChangeAnswer = new TaskCompletionSource<CNC.Core.Services.ToolChangeLoadChoice?>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        SetLoadPromptVisible(true);
+        OnPropertyChanged(nameof(LoadPromptHeadline));
+        OnPropertyChanged(nameof(LoadPromptBody));
+        OnPropertyChanged(nameof(LoadPromptCheckHint));
+
+        var answer = await _toolChangeAnswer.Task;
+        _toolChangeAnswer = null;
+        SetLoadPromptVisible(false);
+
+        if (answer is null)
+            return null;
+
+        var mode = answer == CNC.Core.Services.ToolChangeLoadChoice.Convert
+            ? CNC.Core.Services.ToolChangeMode.Pause
+            : CNC.Core.Services.ToolChangeMode.Native;
+
+        if (_rememberToolChangeChoice)
+        {
+            profile.ToolChangeMode = mode;
+            try
+            {
+                _settingsService.Save(profile);
+            }
+            catch
+            {
+                // Best-effort persistence, like the recent list: the choice still applies.
+            }
+        }
+
+        return mode;
+    }
+
+    /// <summary>Card button → the pending load question (null = cancel).</summary>
+    private void AnswerToolChangeLoad(CNC.Core.Services.ToolChangeLoadChoice? choice)
+    {
+        _toolChangeAnswer?.TrySetResult(choice);
+    }
+
+    private void SetLoadPromptVisible(bool visible)
+    {
+        if (_isLoadPromptVisible == visible)
+            return;
+        _isLoadPromptVisible = visible;
+        OnPropertyChanged(nameof(IsLoadPromptVisible));
+    }
+
+    /// <summary>Tool-change card Stop: the session's soft stop, not a reset.</summary>
+    private async Task PromptStopAsync()
+    {
+        if (_program is not null)
+            await _program.StopAsync();
+    }
+
+    /// <summary>
     /// The load gate IS the engine: GCodeProgram parses the file once with
     /// the same GCodeParser the streamer consumes, so a file (or converted
     /// output) that would fail while sending can never be loaded. Errors
@@ -1599,6 +1773,38 @@ public class MainViewModel : ViewModelBase, IDisposable
             if (_fileDialogs is not null)
                 await _fileDialogs.ShowErrorAsync("G-code validation failed", string.Join(Environment.NewLine, parsed.Errors));
             return;
+        }
+
+        // A CAM file that actually sends M6 has to be resolved before it loads: the
+        // machine profile answers (native ATC / pause), or the operator does. "Pause"
+        // rewrites the in-memory text only — the source file is never touched. A
+        // pause-only file (already converted) has nothing to convert and must not ask.
+        var toolChangesConverted = 0;
+        if (parsed.HasToolChangeCommands)
+        {
+            var mode = await ResolveToolChangeModeAsync(Path.GetFileName(path), parsed.ToolChanges.Count);
+            if (mode is null)
+            {
+                program.SetBusy(false);
+                Status = LocText.Format("app.msg.loadCancelled", "Load cancelled: {0}", Path.GetFileName(path));
+                return;
+            }
+
+            if (mode == CNC.Core.Services.ToolChangeMode.Pause)
+            {
+                var pauseText = CNC.Core.Services.ToolChangeScan.ToPauseProgram(parsed, text, out toolChangesConverted);
+                if (toolChangesConverted > 0)
+                {
+                    text = pauseText;
+                    parsed = await Task.Run(() => GCodeProgram.Parse(text));
+                    if (parsed.HasErrors)
+                    {
+                        program.SetBusy(false);
+                        Status = LocText.Format("app.msg.validationFailed", "Validation failed: {0} ({1} error(s))", Path.GetFileName(path), parsed.Errors.Count);
+                        return;
+                    }
+                }
+            }
         }
 
         var limits = await Task.Run(() => GCodeLimitsCalculator.Compute(parsed.Tokens));
@@ -1636,7 +1842,11 @@ public class MainViewModel : ViewModelBase, IDisposable
                 string.Join(", ", parsed.UnknownAxisLetters))
             : isConverted
                 ? LocText.Format("app.msg.converted", "Converted {0}: {1} lines", Path.GetFileName(path), program.ProgramRows.Count)
-                : LocText.Format("app.msg.loaded", "Loaded {0} ({1} lines)", Path.GetFileName(path), program.ProgramRows.Count);
+                : toolChangesConverted > 0
+                    ? LocText.Format("app.msg.toolChangesPaused",
+                        "Loaded {0} with {1} tool change(s) as pauses — Save As keeps the converted copy",
+                        Path.GetFileName(path), toolChangesConverted)
+                    : LocText.Format("app.msg.loaded", "Loaded {0} ({1} lines)", Path.GetFileName(path), program.ProgramRows.Count);
     }
 
     // Menu-claiming modules (PanelHint.Menu) open as modal dialogs.
@@ -1768,6 +1978,15 @@ public class MainViewModel : ViewModelBase, IDisposable
     /// ending the streaming session so it never resumes.</summary>
     private void StopMachine()
     {
+        // Parked at a tool change the card owns the stop: a soft stop ends the run and
+        // releases the pause hold, leaving the machine where it stands. The hard byte
+        // below would reset a classic board and lose its position for no reason.
+        if (_program is { IsToolChangePromptVisible: true })
+        {
+            _ = _program.StopAsync();
+            return;
+        }
+
         _program?.OnHardReset();
         var hal = Grbl.Capabilities.IsGrblHAL;
         SendRealtime(GrblRealtime.StopByte(hal), "Stop");
@@ -1939,6 +2158,22 @@ public class MainViewModel : ViewModelBase, IDisposable
         // Session transitions (start / pause / finish) re-gate the cycle bar.
         if (e.PropertyName is nameof(ProgramViewModel.IsRunning) or nameof(ProgramViewModel.IsPaused))
             RaiseProgramCommands();
+        // The tool-change card is a view of the program's pending pause.
+        if (e.PropertyName is nameof(ProgramViewModel.IsToolChangePromptVisible)
+            or nameof(ProgramViewModel.PendingToolChange))
+        {
+            OnPropertyChanged(nameof(IsRunPromptVisible));
+            OnPropertyChanged(nameof(RunPromptHasTool));
+            OnPropertyChanged(nameof(RunPromptTitle));
+            OnPropertyChanged(nameof(RunPromptMessage));
+            OnPropertyChanged(nameof(RunPromptProgress));
+            OnPropertyChanged(nameof(RunPromptNote));
+            OnPropertyChanged(nameof(HasRunPromptNote));
+            (PromptStopCommand as DelegateCommand)?.RaiseCanExecuteChanged();
+        }
+        // Pause / resume flips the cycle bar label between Start and Resume.
+        if (e.PropertyName is nameof(ProgramViewModel.IsPaused))
+            OnPropertyChanged(nameof(CycleStartText));
     }
 
     // Session/program state transitions re-gate the whole cycle bar; the
@@ -1960,6 +2195,7 @@ public class MainViewModel : ViewModelBase, IDisposable
         (SendMdiCommand as DelegateCommand)?.RaiseCanExecuteChanged();
         OnPropertyChanged(nameof(CanSendMdi));
         OnPropertyChanged(nameof(StatusBarBlocks));
+        OnPropertyChanged(nameof(CycleStartText));
     }
 
     private string DescribeAlarm(int code) =>

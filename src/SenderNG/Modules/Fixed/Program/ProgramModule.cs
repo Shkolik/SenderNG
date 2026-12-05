@@ -120,7 +120,8 @@ public class ProgramModule : IModule, IModuleSettingsProvider, IHotkeyActionProv
         _settingsVm?.Dispose();
         _settingsVm = new ProgramSettingsViewModel(
             _settingsService,
-            _services.GetService<SenderNG.Core.Localization.LocalizationService>());
+            _services.GetService<SenderNG.Core.Localization.LocalizationService>(),
+            _services.GetService<CNC.Core.Abstractions.IGrblService>());
         return new ProgramSettingsView { DataContext = _settingsVm };
     }
 

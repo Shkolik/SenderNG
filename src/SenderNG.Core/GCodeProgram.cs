@@ -32,6 +32,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 
 using CNC.GCode;
+using System.Linq;
 
 namespace CNC.Core.Services;
 
@@ -76,6 +77,24 @@ public sealed class GCodeProgram
     /// resolved, which is the ordinary case.
     /// </summary>
     public IReadOnlyCollection<char> UnknownAxisLetters { get; init; } = [];
+
+    /// <summary>
+    /// Tool changes this program asks for, in send order — the pause point, the tool
+    /// and the CAM's message, found by <see cref="ToolChangeScan"/> during this parse
+    /// pass. Data only: the run prompt, the "2 of 5" counter and the M6→pause rewrite
+    /// all read this list, and because it is produced by the parse itself a
+    /// transformed/reloaded program can never carry a stale one. Empty when the
+    /// program has no tool changes, which is the ordinary case.
+    /// </summary>
+    public IReadOnlyList<ToolChangeBlock> ToolChanges { get; init; } = [];
+
+    /// <summary>
+    /// True when the program actually sends <c>M6</c> — the only case the load gate has
+    /// to ask about. A pause-only file (already converted, or a CAM that emits <c>T</c> +
+    /// <c>M0</c>) still has tool-change blocks for the run card, but nothing to convert,
+    /// so opening it must not ask the operator anything.
+    /// </summary>
+    public bool HasToolChangeCommands => ToolChanges.Any(b => b.M6FileLine > 0);
 
     /// <summary>Significant decimals the parser tracked while reading the file
     /// (grows with coordinate word precision, 4 after a G20) — transforms use it
@@ -139,6 +158,9 @@ public sealed class GCodeProgram
             // The parser records a letter neither the board's letters nor the profile's
             // aliases know; without this it was consumed by nobody.
             UnknownAxisLetters = [.. parser.UnknownAxisLetters],
+            // The tool-change blocks come from the same entries, so the pause count,
+            // the card text and the rewrite can never disagree about the file.
+            ToolChanges = ToolChangeScan.Scan(entries),
         };
     }
 }

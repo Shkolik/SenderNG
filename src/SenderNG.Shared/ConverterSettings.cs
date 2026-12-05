@@ -66,6 +66,10 @@ public sealed class ConverterSettings
     public double ScaleY { get; set; } = 1d;
     public bool CutMode { get; set; } = true;
 
+    /// <summary>Emit a program pause instead of <c>M6</c> at each tool change
+    /// (Excellon). Off keeps ioSender's output shape.</summary>
+    public bool ToolChangeToPause { get; set; }
+
     /// <summary>Whether any parameters were ever accepted in this profile.
     /// A fresh profile shows the dialog even when <see cref="ShowDialog"/> is
     /// somehow false — converting with invented defaults is worse than asking.</summary>
@@ -84,6 +88,7 @@ public sealed class ConverterSettings
         ScaleX = ScaleX,
         ScaleY = ScaleY,
         CutMode = CutMode,
+        ToolChangeToPause = ToolChangeToPause,
         SourceName = sourceName,
     };
 
@@ -100,6 +105,7 @@ public sealed class ConverterSettings
         ScaleX = parameters.ScaleX;
         ScaleY = parameters.ScaleY;
         CutMode = parameters.CutMode;
+        ToolChangeToPause = parameters.ToolChangeToPause;
         HasValues = true;
     }
 }

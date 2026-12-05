@@ -1,5 +1,5 @@
 <!--
-ProgramSettingsView.axaml
+ProgramSettingsView.axaml - Program module settings leaf
 
 Copyright (c) 2026 Andrew Shkolik
 
@@ -38,20 +38,89 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:SenderNG.Modules.Fixed"
              xmlns:loc="clr-namespace:SenderNG.Localization;assembly=SenderNG"
+             xmlns:conv="clr-namespace:SenderNG.Converters"
              mc:Ignorable="d" d:DesignWidth="260" d:DesignHeight="80"
              x:Class="SenderNG.Modules.Fixed.ProgramSettingsView"
              x:DataType="vm:ProgramSettingsViewModel">
 
-    <StackPanel Spacing="4">
+    <StackPanel Spacing="12">
+        <StackPanel Spacing="4">
         <TextBlock Text="{loc:Loc module.program.compressComments}" FontWeight="SemiBold" FontSize="12" />
         <ComboBox ItemsSource="{Binding Options}"
                   DisplayMemberBinding="{Binding Name}"
                   SelectedIndex="{Binding SelectedIndex, Mode=TwoWay}"
-                  FontSize="12" Height="24"
-                  HorizontalAlignment="Stretch"
+                  FontSize="12" Height="24" Width="220"
+                  HorizontalAlignment="Left"
                   CornerRadius="0"
                   BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" />
         <TextBlock Text="{loc:Loc module.program.compressCommentsHint}" FontSize="11"
                    Foreground="{DynamicResource Sender.Text.Secondary}" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <!-- Files with tool changes: the same profile switch the load card's "remember"
+             writes, so the dialog and the card can never disagree. -->
+        <StackPanel Spacing="4">
+        <TextBlock Text="{loc:Loc module.program.toolChangeHeader}" FontWeight="SemiBold" FontSize="12" />
+        <ComboBox ItemsSource="{Binding ToolChangeModeOptions}"
+                  DisplayMemberBinding="{Binding Name}"
+                  SelectedIndex="{Binding SelectedToolChangeMode, Mode=TwoWay}"
+                  FontSize="12" Height="24" Width="220"
+                  HorizontalAlignment="Left"
+                  CornerRadius="0"
+                  BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" />
+        </StackPanel>
+
+        <!-- Post-tool-change tool-length routine. Numbers only: the sender builds the
+             G-code, shows it below, and the Test button validates it in check mode. -->
+        <StackPanel Spacing="4" IsVisible="{Binding ShowToolSetter}">
+            <CheckBox Content="{loc:Loc module.program.useToolSetter}"
+                      IsChecked="{Binding UseToolSetter, Mode=TwoWay}" FontSize="12" CornerRadius="0" />
+            <TextBlock Text="{loc:Loc module.program.toolSetterPosition}" FontSize="12" FontWeight="SemiBold"
+                       Foreground="{DynamicResource Sender.Text.Primary}" IsEnabled="{Binding UseToolSetter}" />
+            <StackPanel Orientation="Horizontal" Spacing="6" IsEnabled="{Binding UseToolSetter}">
+                <TextBlock Text="X" FontSize="11" VerticalAlignment="Center" />
+                <TextBox Classes="num" Text="{Binding SetterX, Mode=TwoWay, Converter={x:Static conv:Converters.NumericText}}" FontSize="12" Width="90" Height="26" MinHeight="26"
+                         CornerRadius="0" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" Padding="4,0" />
+                <TextBlock Text="{loc:Loc common.mm, DText='mm'}" FontSize="11" VerticalAlignment="Center"
+                           Foreground="{DynamicResource Sender.Text.Secondary}" />
+                <TextBlock Text="Y" FontSize="11" VerticalAlignment="Center" Margin="6,0,0,0" />
+                <TextBox Classes="num" Text="{Binding SetterY, Mode=TwoWay, Converter={x:Static conv:Converters.NumericText}}" FontSize="12" Width="90" Height="26" MinHeight="26"
+                         CornerRadius="0" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" Padding="4,0" />
+                <TextBlock Text="{loc:Loc common.mm, DText='mm'}" FontSize="11" VerticalAlignment="Center"
+                           Foreground="{DynamicResource Sender.Text.Secondary}" />
+                <TextBlock Text="Z" FontSize="11" VerticalAlignment="Center" Margin="6,0,0,0" />
+                <TextBox Classes="num" Text="{Binding SetterZ, Mode=TwoWay, Converter={x:Static conv:Converters.NumericText}}" FontSize="12" Width="90" Height="26" MinHeight="26"
+                         CornerRadius="0" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" Padding="4,0" />
+                <TextBlock Text="{loc:Loc common.mm, DText='mm'}" FontSize="11" VerticalAlignment="Center"
+                           Foreground="{DynamicResource Sender.Text.Secondary}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="6" IsEnabled="{Binding UseToolSetter}">
+                <TextBlock Text="{loc:Loc module.program.setterApproach}" FontSize="11" VerticalAlignment="Center" />
+                <TextBox Classes="num" Text="{Binding SetterApproachZ, Mode=TwoWay, Converter={x:Static conv:Converters.NumericText}}" FontSize="12" Width="90" Height="26" MinHeight="26"
+                         CornerRadius="0" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" Padding="4,0" />
+                <TextBlock Text="{loc:Loc common.mm, DText='mm'}" FontSize="11" VerticalAlignment="Center"
+                           Foreground="{DynamicResource Sender.Text.Secondary}" />
+            </StackPanel>
+            <TextBlock Text="{loc:Loc module.program.toolSetterHint}" FontSize="11"
+                       Foreground="{DynamicResource Sender.Text.Secondary}" TextWrapping="Wrap" />
+
+            <!-- Preview and test only mean something with the routine switched on. -->
+            <StackPanel Spacing="4" IsVisible="{Binding ShowRoutine}">
+                <Border Background="{DynamicResource Sender.Bg.Card}" Padding="6" IsVisible="{Binding IsRoutineValid}">
+                    <TextBlock Text="{Binding GeneratedRoutine}" FontFamily="Consolas" FontSize="11"
+                               TextWrapping="Wrap" Foreground="{DynamicResource Sender.Text.Secondary}" />
+                </Border>
+                <TextBlock Text="{Binding RoutineProblem}" IsVisible="{Binding HasRoutineProblem}" FontSize="11"
+                           TextWrapping="Wrap" Foreground="{DynamicResource Sender.Text.Error}" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="{loc:Loc module.program.testRoutine}" Command="{Binding TestRoutineCommand}"
+                            Height="24" MinHeight="24" CornerRadius="0" FontSize="11" Padding="10,0"
+                            Background="{DynamicResource Sender.Bg.Button}" Foreground="{DynamicResource Sender.Text.OnButton}"
+                            BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" />
+                    <TextBlock Text="{Binding TestResult}" FontSize="11" TextWrapping="Wrap" MaxWidth="300"
+                               VerticalAlignment="Center" Foreground="{DynamicResource Sender.Text.Secondary}" />
+                </StackPanel>
+            </StackPanel>
+        </StackPanel>
     </StackPanel>
 </UserControl>

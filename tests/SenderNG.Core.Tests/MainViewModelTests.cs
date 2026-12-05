@@ -1150,15 +1150,25 @@ public class MainViewModelCycleEnablementTests
 
             paramsVm.OkCommand.Execute(null); // accept → convert → load
 
+            // The converted Excellon text carries one tool change (M6), so the load
+            // gate asks what to do with it — answer "convert", as an operator would.
+            for (var i = 0; i < 2000 && !vm.IsLoadPromptVisible; i++)
+                await Task.Delay(10);
+            Assert.True(vm.IsLoadPromptVisible, "the tool-change question should be shown");
+            vm.LoadPromptConvertCommand.Execute(null);
+
             for (var i = 0; i < 2000 && !vm.Status.Contains("Converted board.drl"); i++)
                 await Task.Delay(10);
             Assert.Contains("Converted board.drl", vm.Status);
             Assert.Equal("board.drl", vm.CurrentFileName);
 
-            // The loaded program is the converted text (it passed the engine gate).
+            // The loaded program is the converted text (it passed the engine gate) and
+            // its M6 became the program pause the machine can actually do.
             var program = provider.GetRequiredService<SenderNG.Modules.Fixed.ProgramViewModel>();
             Assert.Contains("G81X1.5Y1.5Z-1.8R1", program.LoadedText);
             Assert.Contains("M30", program.LoadedText);
+            Assert.DoesNotContain("M6 ", program.LoadedText);
+            Assert.Contains("M0 ", program.LoadedText);
 
             // Accepted parameters persisted per module in the profile.
             Assert.Equal(1, SenderNG.Modules.Shared.ConverterSettingsStore.Load(settings.Load(), "excellon").ZRapids);
@@ -1229,6 +1239,45 @@ public class MainViewModelCycleEnablementTests
     }
 
     private static Stream JsonStream(string json) => new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json));
+
+    /// <summary>
+    /// A file that already pauses at its tool changes (converted here, or produced by a
+    /// CAM that emits T + M0) has nothing to convert: opening it must not ask the
+    /// operator anything. The blocks still feed the run card.
+    /// </summary>
+    [Fact]
+    public async Task Open_pause_only_file_does_not_ask_about_tool_changes()
+    {
+        var settings = MakeSettings();
+        var provider = MakeProvider(settings, withProgram: true);
+        var dialogs = new StubFileDialogs();
+        var vm = new MainViewModel(new RecordingRealtimeGrbl(), settings, provider,
+            modules: [ExcellonModule], fileDialogs: dialogs);
+
+        var dir = Path.Combine(Path.GetTempPath(), "senderng-pauseonly-" + Guid.NewGuid().ToString("N"));
+        var nc = Path.Combine(dir, "converted.nc");
+        Directory.CreateDirectory(dir);
+        await File.WriteAllTextAsync(nc,
+            "G21\nT1\n(MSG, 3.2 mm drill)\nM0\nG0 X10 Y10\nT2\n(MSG, 1.3 mm drill)\nM0\nM2\n");
+        try
+        {
+            dialogs.OpenPath = nc;
+            vm.OpenFileCommand.Execute(null);
+
+            for (var i = 0; i < 2000 && !vm.Status.Contains("Loaded converted.nc"); i++)
+            {
+                Assert.False(vm.IsLoadPromptVisible, "a file without M6 must not ask about tool changes");
+                await Task.Delay(10);
+            }
+
+            Assert.False(vm.IsLoadPromptVisible);
+            Assert.Contains("Loaded converted.nc", vm.Status);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
 
     [Fact]
     public async Task Open_gcode_file_ignores_handler_modules()

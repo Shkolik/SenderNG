@@ -89,6 +89,10 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         <CheckBox Content="{Binding CutModeLabel}" IsChecked="{Binding CutMode, Mode=TwoWay}"
                   IsVisible="{Binding ShowCutMode}" FontSize="11" />
 
+        <!-- Tool-change output: Excellon only — M6 (native ports) or a program pause. -->
+        <CheckBox Content="{Binding ToolChangeToPauseLabel}" IsChecked="{Binding ToolChangeToPause, Mode=TwoWay}"
+                  IsVisible="{Binding ShowToolChangeOption}" FontSize="11" />
+
         <CheckBox Content="{Binding DoNotShowAgainLabel}" IsChecked="{Binding DoNotShowAgain, Mode=TwoWay}"
                   FontSize="11" />
 

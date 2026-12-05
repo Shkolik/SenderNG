@@ -111,6 +111,11 @@ public abstract class ConverterModuleBase : IModule, IModuleSettingsProvider, IL
     /// (HPGL yes — laser preamble vs spindle cut; Excellon no).</summary>
     public virtual bool ShowCutMode => false;
 
+    /// <summary>Whether the parameters dialog offers the tool-change output selector
+    /// (<c>M6</c> vs program pause). Excellon only — the only converter that emits
+    /// tool changes.</summary>
+    public virtual bool ShowToolChangeOption => false;
+
     /// <summary>
     /// The open flow: load the profile's stored parameters; show the parameters
     /// dialog when enabled (<see cref="ConverterSettings.ShowDialog"/>) or when
@@ -132,7 +137,8 @@ public abstract class ConverterModuleBase : IModule, IModuleSettingsProvider, IL
             var vm = new ConverterParametersViewModel(
                 stored,
                 ShowCutMode,
-                services.GetService<LocalizationService>());
+                services.GetService<LocalizationService>(),
+                ShowToolChangeOption);
             var title = Localized(services, "module.converters.parametersTitle", "Converter parameters");
             var accepted = await dialog.ShowDialogAsync(title, vm);
             if (accepted != true)

@@ -60,6 +60,10 @@ public class ExcellonModule : ConverterModuleBase, IPluginInfo
     public override string FileType => "Excellon files";
     public override string FileExtensions => "drl,xln";
 
+    /// <summary>Drill files carry one tool change per tool, so the dialog offers
+    /// <c>M6</c> vs program-pause output.</summary>
+    public override bool ShowToolChangeOption => true;
+
     public override IReadOnlyDictionary<string, string> LocalizationKeys { get; } =
         new Dictionary<string, string>
         {

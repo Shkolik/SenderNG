@@ -59,6 +59,13 @@ public enum ProgramRunOutcome
 
 public sealed record ProgramRunResult(ProgramRunOutcome Outcome, string? Error, int LinesSent, int LinesOk)
 {
+    /// <summary>
+    /// The line the controller rejected, when the run failed on one. Carries the block
+    /// text and file line so the host can say <em>which</em> command failed (a bare
+    /// "error:20" at the bottom of a 600-line job is not actionable).
+    /// </summary>
+    public GCodeProgramEntry? FailedEntry { get; init; }
+
     public bool IsSuccess => Outcome == ProgramRunOutcome.Completed;
 }
 
@@ -124,12 +131,13 @@ public sealed class GCodeProgramStreamer
     /// streamer with errors is a programming error, and a silently-shrunk
     /// program is never acceptable (a partial program is a different program).
     /// </summary>
-    public ProgramStreamSession Start(GCodeProgram program, IProgress<ProgramLineUpdate>? progress = null)
+    public ProgramStreamSession Start(GCodeProgram program, IProgress<ProgramLineUpdate>? progress = null,
+        Func<int, IReadOnlyList<string>>? postPause = null)
     {
         ArgumentNullException.ThrowIfNull(program);
         if (program.HasErrors)
             return Failed(program.Errors[0]);
-        return Start(new ProgramRunPlan { Entries = program.Entries }, progress);
+        return Start(new ProgramRunPlan { Entries = program.Entries }, progress, postPause);
     }
 
     /// <summary>
@@ -140,11 +148,17 @@ public sealed class GCodeProgramStreamer
     /// error stops it. A plan never carries a modal preamble: these are MDI-like
     /// sends, so the controller's current modal state applies untouched.
     /// </summary>
-    public ProgramStreamSession Start(ProgramRunPlan plan, IProgress<ProgramLineUpdate>? progress = null)
+    /// <param name="postPause">Lines to send right after the "ok" of the pause block whose
+    /// send order is passed in — the sender's post-tool-change routine, resolved <em>at the
+    /// pause</em> so it uses the controller's live coordinate system and work offset. An
+    /// empty result means no injection. They go between the pause and the next program
+    /// line, never into the file.</param>
+    public ProgramStreamSession Start(ProgramRunPlan plan, IProgress<ProgramLineUpdate>? progress = null,
+        Func<int, IReadOnlyList<string>>? postPause = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         var session = new ProgramStreamSession();
-        session.Completion = Task.Run(() => RunAsync(plan.Entries, progress, session));
+        session.Completion = Task.Run(() => RunAsync(plan.Entries, progress, session, postPause));
         return session;
     }
 
@@ -165,7 +179,8 @@ public sealed class GCodeProgramStreamer
     private async Task<ProgramRunResult> RunAsync(
         IReadOnlyList<GCodeProgramEntry> entries,
         IProgress<ProgramLineUpdate>? progress,
-        ProgramStreamSession session)
+        ProgramStreamSession session,
+        Func<int, IReadOnlyList<string>>? postPause = null)
     {
         var ct = session.Token;
         var latest = new MachineState { Status = string.Empty };
@@ -237,11 +252,39 @@ public sealed class GCodeProgramStreamer
                 if (reply.StartsWith("error", StringComparison.OrdinalIgnoreCase))
                 {
                     progress?.Report(new ProgramLineUpdate(entry.Sequence, ProgramLineStatus.Error, reply));
-                    return new ProgramRunResult(ProgramRunOutcome.Failed, reply, linesSent, linesOk);
+                    return new ProgramRunResult(ProgramRunOutcome.Failed, reply, linesSent, linesOk)
+                    {
+                        FailedEntry = entry,
+                    };
                 }
 
                 progress?.Report(new ProgramLineUpdate(entry.Sequence, ProgramLineStatus.Ok, null));
                 linesOk++;
+
+                // The sender's post-tool-change routine (tool-length setter): sent between
+                // the pause's "ok" and the next program line, so it runs with the new tool
+                // in place and before the program's spindle start. Never part of the file.
+                // Asked at the pause, so a program that switches WCS mid-file gets the
+                // system in force at that moment.
+                if (postPause is not null && postPause(entry.Sequence) is { Count: > 0 } postPauseLines)
+                {
+                    foreach (var injected in postPauseLines)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var injectedReply = await _grbl.SendProgramLineAsync(injected, ct);
+                        if (IsAlarm(latest.Status))
+                            return new ProgramRunResult(ProgramRunOutcome.Failed,
+                                $"Alarm: {latest.Status}", linesSent, linesOk);
+                        if (injectedReply.StartsWith("error", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return new ProgramRunResult(ProgramRunOutcome.Failed, injectedReply, linesSent, linesOk)
+                            {
+                                FailedEntry = new GCodeProgramEntry(entry.Sequence, entry.FileLine, injected,
+                                    false, false, false, true),
+                            };
+                        }
+                    }
+                }
 
                 // The program end (M2/M30 or closing %): stop streaming; trailing
                 // rows in the file never reach the controller.

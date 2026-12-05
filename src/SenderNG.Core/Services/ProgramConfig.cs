@@ -46,6 +46,30 @@ public sealed class ProgramConfig
     /// <summary>How the Compress transform treats comment tokens (default: keep
     /// all — CAM comments carry operation/tool notes).</summary>
     public GCodeCommentMode CompressCommentMode { get; set; } = GCodeCommentMode.Keep;
+
+    /// <summary>Run the tool-length setter routine after every tool change.</summary>
+    public bool UseToolSetter { get; set; }
+
+    /// <summary>Setter contact point, machine coordinates (X, Y, Z) and the safe Z to
+    /// travel at above it. See <see cref="ToolSetterConfig"/>.</summary>
+    public double SetterX { get; set; }
+    public double SetterY { get; set; }
+    public double SetterZ { get; set; }
+    public double SetterApproachZ { get; set; }
+
+    /// <summary>Probe feed (mm/min).</summary>
+    public double SetterFeed { get; set; } = 50d;
+
+    /// <summary>The routine parameters this config describes.</summary>
+    public ToolSetterConfig ToToolSetter() => new()
+    {
+        Enabled = UseToolSetter,
+        X = SetterX,
+        Y = SetterY,
+        Z = SetterZ,
+        ApproachZ = SetterApproachZ,
+        Feed = SetterFeed,
+    };
 }
 
 /// <summary>
@@ -72,6 +96,16 @@ public static class ProgramConfigStore
             config.CompressCommentMode = parsed;
         }
 
+        if (AsObject(profile.ModuleSettings.GetValueOrDefault(SectionKey)) is { } section)
+        {
+            config.UseToolSetter = ReadBool(section, "UseToolSetter");
+            config.SetterX = ReadDouble(section, "SetterX", 0d);
+            config.SetterY = ReadDouble(section, "SetterY", 0d);
+            config.SetterZ = ReadDouble(section, "SetterZ", 0d);
+            config.SetterApproachZ = ReadDouble(section, "SetterApproachZ", 0d);
+            config.SetterFeed = ReadDouble(section, "SetterFeed", 50d);
+        }
+
         return config;
     }
 
@@ -84,7 +118,46 @@ public static class ProgramConfigStore
             section = [];
 
         section["CompressCommentMode"] = config.CompressCommentMode.ToString();
+        section["UseToolSetter"] = config.UseToolSetter;
+        section["SetterX"] = config.SetterX;
+        section["SetterY"] = config.SetterY;
+        section["SetterZ"] = config.SetterZ;
+        section["SetterApproachZ"] = config.SetterApproachZ;
+        section["SetterFeed"] = config.SetterFeed;
         profile.ModuleSettings[SectionKey] = section;
+    }
+
+    /// <summary>Section values are typed when written in-session and JsonElement when
+    /// the profile came from disk; both shapes read the same way.</summary>
+    private static double ReadDouble(Dictionary<string, object?> entry, string key, double fallback)
+    {
+        if (!entry.TryGetValue(key, out var raw))
+            return fallback;
+
+        return raw switch
+        {
+            double d => d,
+            float f => f,
+            int i => i,
+            long l => l,
+            JsonElement el when el.ValueKind == JsonValueKind.Number && el.TryGetDouble(out var d) => d,
+            _ => fallback,
+        };
+    }
+
+    private static bool ReadBool(Dictionary<string, object?> entry, string key)
+    {
+        if (!entry.TryGetValue(key, out var raw))
+            return false;
+
+        return raw switch
+        {
+            bool b => b,
+            JsonElement { ValueKind: JsonValueKind.True } => true,
+            JsonElement { ValueKind: JsonValueKind.False } => false,
+            string text => bool.TryParse(text, out var parsed) && parsed,
+            _ => false,
+        };
     }
 
     private static Dictionary<string, object?>? AsObject(object? value) => value switch

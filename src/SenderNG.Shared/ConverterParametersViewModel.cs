@@ -57,6 +57,7 @@ public class ConverterParametersViewModel : ViewModelBase, IClosableDialog
 {
     private readonly LocalizationService? _loc;
     private readonly bool _showCutMode;
+    private readonly bool _showToolChangeOption;
     private double _zHome;
     private double _zRapids;
     private double _zSafe;
@@ -68,12 +69,15 @@ public class ConverterParametersViewModel : ViewModelBase, IClosableDialog
     private double _scaleX;
     private double _scaleY;
     private bool _cutMode;
+    private bool _toolChangeToPause;
     private bool _doNotShowAgain;
 
-    public ConverterParametersViewModel(ConverterSettings stored, bool showCutMode = false, LocalizationService? loc = null)
+    public ConverterParametersViewModel(ConverterSettings stored, bool showCutMode = false, LocalizationService? loc = null,
+        bool showToolChangeOption = false)
     {
         _loc = loc;
         _showCutMode = showCutMode;
+        _showToolChangeOption = showToolChangeOption;
         _zHome = stored.ZHome;
         _zRapids = stored.ZRapids;
         _zSafe = stored.ZSafe;
@@ -85,6 +89,7 @@ public class ConverterParametersViewModel : ViewModelBase, IClosableDialog
         _scaleX = stored.ScaleX;
         _scaleY = stored.ScaleY;
         _cutMode = stored.CutMode;
+        _toolChangeToPause = stored.ToolChangeToPause;
         _doNotShowAgain = !stored.ShowDialog;
 
         OkCommand = new DelegateCommand(_ => RequestClose(true));
@@ -110,6 +115,17 @@ public class ConverterParametersViewModel : ViewModelBase, IClosableDialog
     /// <summary>Spindle cut vs laser preamble (HPGL only).</summary>
     public bool CutMode { get => _cutMode; set => SetField(ref _cutMode, value); }
 
+    /// <summary>Whether the tool-change output selector is shown (Excellon yes).</summary>
+    public bool ShowToolChangeOption => _showToolChangeOption;
+
+    /// <summary>Emit a program pause instead of <c>M6</c> at each tool change — the
+    /// output runs on any grbl instead of only on ports that implement <c>M6</c>.</summary>
+    public bool ToolChangeToPause
+    {
+        get => _toolChangeToPause;
+        set => SetField(ref _toolChangeToPause, value);
+    }
+
     /// <summary>"Do not show again": persist <see cref="ConverterSettings.ShowDialog"/>
     /// = false on OK, so subsequent opens convert silently.</summary>
     public bool DoNotShowAgain { get => _doNotShowAgain; set => SetField(ref _doNotShowAgain, value); }
@@ -126,6 +142,8 @@ public class ConverterParametersViewModel : ViewModelBase, IClosableDialog
     public string PlungeRateLabel => L("module.converters.plungeRate", "Plunge");
     public string ScaleYLabel => L("module.converters.scaleY", "Scale Y");
     public string CutModeLabel => L("module.converters.cutMode", "Spindle cut (uncheck for laser)");
+    public string ToolChangeToPauseLabel => L("module.converters.toolChangePause",
+        "Pause at tool change (M0 instead of M6 — runs on any grbl)");
     public string DoNotShowAgainLabel => L("module.converters.doNotShowAgain", "Do not show again");
     public string OkLabel => L("app.dialog.ok", "OK");
     public string CancelLabel => L("app.dialog.cancel", "Cancel");
@@ -146,6 +164,7 @@ public class ConverterParametersViewModel : ViewModelBase, IClosableDialog
         ScaleX = ScaleX,
         ScaleY = ScaleY,
         CutMode = CutMode,
+        ToolChangeToPause = ToolChangeToPause,
         HasValues = true,
     };
 

@@ -98,6 +98,7 @@ public class ProgramViewModel : ViewModelBase, ILoadedProgramSource, IProgramTra
     }
 
     private readonly IGrblService? _grbl;
+    private readonly SettingsService? _settings;
     private ProgramStreamSession? _session;
     private GCodeProgram? _program;
     private IReadOnlyList<AxisLimits> _limits = [];
@@ -111,12 +112,18 @@ public class ProgramViewModel : ViewModelBase, ILoadedProgramSource, IProgramTra
     // scan made a run O(n²) — large programs froze the UI thread for seconds
     // (the plotter header re-read these counters per frontier tick).
     private int _doneCount;
+    // The tool change the run is parked on (null when it is not parked on one).
+    private ToolChangePrompt? _pendingToolChange;
+    // Send order of that block's pause line; its "ok" arrives only after the resume,
+    // which is the exact moment the prompt is over - whoever released the hold.
+    private int _pendingPauseSequence;
     private IDisposable? _stateSubscription;
     private IDisposable? _workParametersSubscription;
 
-    public ProgramViewModel(IGrblService? grbl = null)
+    public ProgramViewModel(IGrblService? grbl = null, SettingsService? settings = null)
     {
         _grbl = grbl;
+        _settings = settings;
         RunCommand = new DelegateCommand(_ => _ = RunAsync(), _ => CanRun);
         PauseCommand = new DelegateCommand(_ => Pause(), _ => IsRunning && IsMachineState("Run"));
         ResumeCommand = new DelegateCommand(_ => Resume(), _ => IsRunning && IsMachineState("Hold"));
@@ -133,7 +140,13 @@ public class ProgramViewModel : ViewModelBase, ILoadedProgramSource, IProgramTra
             _stateSubscription = _grbl.State.Subscribe(state => UiThread.Post(() =>
             {
                 _machineState = state;
+                // Do NOT clear the pending tool change here: the prompt is set when the
+                // pause line is SENT and the machine reaches Hold a moment later, so the
+                // Run reports in between would wipe it before the card could show. The
+                // card hides on its own because visibility also requires Hold, and the
+                // pause block's "ok" (arriving after the resume) clears the pending block.
                 OnPropertyChanged(nameof(IsPaused));
+                OnPropertyChanged(nameof(IsToolChangePromptVisible));
                 RaiseCommandStates();
             }));
 
@@ -245,6 +258,17 @@ public class ProgramViewModel : ViewModelBase, ILoadedProgramSource, IProgramTra
     public bool IsRunning => _session is not null;
 
     public bool IsPaused => IsRunning && IsMachineState("Hold");
+
+    /// <summary>
+    /// True while the run is parked at a program pause: the machine is in Hold and the
+    /// line the streamer is waiting on is a pause point (tool change or plain M0). Derived
+    /// from the controller state, so it cannot desync and needs no dismiss action.
+    /// </summary>
+    public bool IsToolChangePromptVisible =>
+        _pendingToolChange is not null && IsMachineState("Hold");
+
+    /// <summary>The tool change the run is parked on, or null when it is not parked.</summary>
+    public ToolChangePrompt? PendingToolChange => _pendingToolChange;
 
     /// <summary>Last run summary (started / finished / failed / stopped), surfaces in the status bar.</summary>
     public string? RunMessage { get; private set; }
@@ -366,6 +390,7 @@ public class ProgramViewModel : ViewModelBase, ILoadedProgramSource, IProgramTra
     public void LoadProgram(GCodeProgram program, string? text, IReadOnlyList<AxisLimits>? limits = null)
     {
         ClearSelection();
+        ClearToolChangePrompt();
         _program = program;
         LoadedText = text;
         _doneCount = 0;
@@ -411,6 +436,7 @@ public class ProgramViewModel : ViewModelBase, ILoadedProgramSource, IProgramTra
     public void ClearProgram()
     {
         ClearSelection();
+        ClearToolChangePrompt();
         _program = null;
         LoadedText = null;
         _limits = [];
@@ -462,6 +488,7 @@ public class ProgramViewModel : ViewModelBase, ILoadedProgramSource, IProgramTra
     /// <summary>Reset the loaded program to the start: all rows return to the un-sent state and the view scrolls to the first line.</summary>
     public void Rewind()
     {
+        ClearToolChangePrompt();
         ProgramRows.BeginUpdate();
         for (var i = 0; i < ProgramRows.Count; i++)
             ProgramRows[i] = ProgramRows[i] with { Status = "\u00b7", Detail = null };
@@ -488,7 +515,7 @@ public class ProgramViewModel : ViewModelBase, ILoadedProgramSource, IProgramTra
         // marshalled via UiThread — inline when no dispatcher (deterministic
         // unit tests), enqueued before the completion signal on the UI thread
         // (so the dispatcher drains them before Finalize re-raises state).
-        _session = streamer.Start(_program, new UiProgress(ApplyUpdate));
+        _session = streamer.Start(_program, new UiProgress(ApplyUpdate), PostPauseRoutine);
         RunMessage = LocText.Format("module.program.started", "Run started ({0} blocks)", SendableCount);
         OnPropertyChanged(nameof(RunMessage));
         RaiseCommandStates();
@@ -568,7 +595,7 @@ public class ProgramViewModel : ViewModelBase, ILoadedProgramSource, IProgramTra
         _lineActionPlanned = plan.Entries.Count(e => e.IsSendable);
 
         var streamer = new GCodeProgramStreamer(_grbl);
-        _session = streamer.Start(plan, new UiProgress(ApplyUpdate));
+        _session = streamer.Start(plan, new UiProgress(ApplyUpdate), PostPauseRoutine);
         RunMessage = action == LineAction.SendSelection
             ? LocText.Format("module.program.startedSelection", "Sending {0} blocks", _lineActionPlanned)
             : LocText.Format("module.program.startedFromLine", "Running from line {0} ({1} blocks)",
@@ -643,12 +670,25 @@ public class ProgramViewModel : ViewModelBase, ILoadedProgramSource, IProgramTra
         var session = _session;
         if (session is null)
             return;
+
+        // Stop at a program pause: the hold is the controller's M0, so it has to be
+        // released or the machine would sit in Hold with no session attached. Nothing is
+        // buffered past the pause (the streamer stops at it), so cycle start can only
+        // return the controller to Idle where it stands - no motion, no position loss.
+        var releasePause = _pendingToolChange is not null && IsMachineState("Hold");
+
         session.Stop();
-        if (IsMachineState("Run"))
+        if (releasePause)
+        {
+            try { _grbl?.SendRealtime(GrblRealtime.CycleStart); } catch (InvalidOperationException) { }
+        }
+        else if (IsMachineState("Run"))
         {
             var code = GrblRealtime.ProgramStopByte(_grbl?.Capabilities.IsGrblHAL == true);
             try { _grbl?.SendRealtime(code); } catch (InvalidOperationException) { }
         }
+
+        ClearToolChangePrompt();
         await session.Completion; // Finalize runs in RunAsync's continuation
     }
 
@@ -685,6 +725,10 @@ public class ProgramViewModel : ViewModelBase, ILoadedProgramSource, IProgramTra
         if (index > TouchedRow)
             TouchedRow = index;
         ProgramRows[index] = updated;
+        if (update.Status == ProgramLineStatus.Sent)
+            TrackToolChange(update.Sequence);
+        else if (update.Status == ProgramLineStatus.Ok && update.Sequence == _pendingPauseSequence)
+            ClearToolChangePrompt(); // the pause block returned - the hold was released
         OnPropertyChanged(nameof(ProgressText));
         if (_lineAction != LineAction.None)
         {
@@ -697,8 +741,108 @@ public class ProgramViewModel : ViewModelBase, ILoadedProgramSource, IProgramTra
         ScrollRequested?.Invoke(index);
     }
 
+    /// <summary>
+    /// The run-failure message. A rejected <c>M6</c> gets the located explanation the
+    /// operator can act on; everything else keeps the controller's own reply, which is
+    /// what the console shows and what a bug report needs.
+    /// </summary>
+    private string DescribeFailure(ProgramRunResult result)
+    {
+        var error = result.Error ?? string.Empty;
+        var entry = result.FailedEntry;
+        if (entry is not null && _program is not null
+            && entry.Text.Contains("M6", StringComparison.OrdinalIgnoreCase))
+        {
+            var block = _program.ToolChanges.FirstOrDefault(b => b.M6FileLine == entry.FileLine);
+            if (block is not null)
+            {
+                return LocText.Format("module.program.toolChangeUnsupported",
+                    "Line {0}: M6 - this controller does not support tool changes. Convert the file, or set the machine profile to pause at tool changes. ({1})",
+                    entry.FileLine, error);
+            }
+        }
+
+        return LocText.Format("module.program.failed", "Run failed: {0}", error);
+    }
+
+    /// <summary>
+    /// The lines the run sends right after a pause block's "ok" - the tool-length setter
+    /// routine, built from the machine profile's numbers. Resolved AT the pause, so the
+    /// coordinate system and work offset are the ones in force then (a program may switch
+    /// WCS mid-file). Empty for any other line, when the routine is off, when the numbers
+    /// are unusable, or when the controller owns the tool change (native M6/ATC).
+    /// </summary>
+    private IReadOnlyList<string> PostPauseRoutine(int sequence)
+    {
+        if (_settings is null || _program is null)
+            return [];
+
+        if (!_program.ToolChanges.Any(block => block.Sequence == sequence))
+            return [];
+
+        var profile = _settings.Load();
+        if (profile.ToolChangeMode == ToolChangeMode.Native)
+            return [];
+
+        var config = ProgramConfigStore.Load(profile).ToToolSetter();
+        if (!config.Enabled || !config.IsValid)
+            return [];
+
+        // The G10 line targets the coordinate system active now, and the plate's work Z
+        // comes from the tool in the spindle before the change - the controller must have
+        // reported its offsets, or we must not guess.
+        return ToolSetterRoutine.TryWorkReference(_grbl?.WorkParameters, config, out var wcsIndex, out var plateWorkZ)
+            ? ToolSetterRoutine.Build(config, wcsIndex, plateWorkZ)
+            : [];
+    }
+
+    /// <summary>Remembers the pause the streamer is parked on, so the shell can show the
+    /// card. Any other line clears it; a bare M0 (no tool change) still gets the card.</summary>
+    private void TrackToolChange(int sequence)
+    {
+        var blocks = _program?.ToolChanges;
+        if (blocks is not null)
+        {
+            for (var i = 0; i < blocks.Count; i++)
+            {
+                if (blocks[i].Sequence != sequence)
+                    continue;
+
+                _pendingToolChange = new ToolChangePrompt(
+                    blocks[i].Tool, blocks[i].Message, i + 1, blocks.Count);
+                _pendingPauseSequence = sequence;
+                OnPropertyChanged(nameof(PendingToolChange));
+                OnPropertyChanged(nameof(IsToolChangePromptVisible));
+                return;
+            }
+        }
+
+        ClearToolChangePrompt();
+
+        if (_program is not null && sequence >= 1 && sequence <= _program.Entries.Count
+            && ToolChangeScan.IsProgramPause(_program.Entries[sequence - 1].Text))
+        {
+            _pendingToolChange = new ToolChangePrompt(null, null, 0, 0);
+            _pendingPauseSequence = sequence;
+            OnPropertyChanged(nameof(PendingToolChange));
+            OnPropertyChanged(nameof(IsToolChangePromptVisible));
+        }
+    }
+
+    private void ClearToolChangePrompt()
+    {
+        if (_pendingToolChange is null)
+            return;
+
+        _pendingToolChange = null;
+        _pendingPauseSequence = 0;
+        OnPropertyChanged(nameof(PendingToolChange));
+        OnPropertyChanged(nameof(IsToolChangePromptVisible));
+    }
+
     private void Finalize(ProgramRunResult result)
     {
+        ClearToolChangePrompt();
         // Lines still in flight never resolved; return them to idle.
         ProgramRows.BeginUpdate();
         for (var i = 0; i < ProgramRows.Count; i++)
@@ -719,7 +863,7 @@ public class ProgramViewModel : ViewModelBase, ILoadedProgramSource, IProgramTra
                 ProgramRunOutcome.Completed =>
                     LocText.Format("module.program.sentSelection", "Sent {0} blocks", result.LinesOk),
                 ProgramRunOutcome.Failed =>
-                    LocText.Format("module.program.failed", "Run failed: {0}", result.Error),
+                    DescribeFailure(result),
                 _ => LocText.Resolve("module.program.stopped", "Run stopped"),
             },
             LineAction.RunFromLine => result.Outcome switch
@@ -729,7 +873,7 @@ public class ProgramViewModel : ViewModelBase, ILoadedProgramSource, IProgramTra
                         _lineActionFirstRow < ProgramRows.Count ? ProgramRows[_lineActionFirstRow].Line : _lineActionFirstRow + 1,
                         result.LinesOk),
                 ProgramRunOutcome.Failed =>
-                    LocText.Format("module.program.failed", "Run failed: {0}", result.Error),
+                    DescribeFailure(result),
                 _ => LocText.Resolve("module.program.stopped", "Run stopped"),
             },
             _ => result.Outcome switch
@@ -737,7 +881,7 @@ public class ProgramViewModel : ViewModelBase, ILoadedProgramSource, IProgramTra
                 ProgramRunOutcome.Completed =>
                     LocText.Format("module.program.finished", "Run finished ({0} blocks)", result.LinesOk),
                 ProgramRunOutcome.Failed =>
-                    LocText.Format("module.program.failed", "Run failed: {0}", result.Error),
+                    DescribeFailure(result),
                 _ => LocText.Resolve("module.program.stopped", "Run stopped"),
             },
         };
@@ -747,4 +891,15 @@ public class ProgramViewModel : ViewModelBase, ILoadedProgramSource, IProgramTra
         RaiseCommandStates();
         RowsChanged?.Invoke();
     }
+}
+
+/// <summary>
+/// The tool change a run is parked on, ready to display: the CAM's tool number and
+/// message when the file wrote them, and the block's position ("2 of 5") so the operator
+/// knows how much of the job is left to set up.
+/// </summary>
+public sealed record ToolChangePrompt(int? Tool, string? Message, int Index, int Count)
+{
+    /// <summary>True when the CAM wrote a tool number - a bare pause has none.</summary>
+    public bool HasTool => Tool is > 0;
 }

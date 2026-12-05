@@ -60,6 +60,11 @@ public sealed class ConverterParameters
     /// (*Paste.plt → laser) win over this when they apply, like ioSender.</summary>
     public bool CutMode { get; set; } = true;
 
+    /// <summary>Excellon: emit the program pause (<c>M0</c>) instead of <c>M6</c> at
+    /// each tool change, so the file runs on any grbl. The CAM message stays as a
+    /// comment for the sender's tool-change card.</summary>
+    public bool ToolChangeToPause { get; set; }
+
     /// <summary>Name of the source file being converted (set by the module
     /// before Convert; the HPGL converter's cut/laser heuristic reads it).
     /// Per-conversion — never persisted.</summary>

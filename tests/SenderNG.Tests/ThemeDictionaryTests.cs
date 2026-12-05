@@ -56,7 +56,7 @@ public class ThemeDictionaryTests
         "Sender.Danger.Bg", "Sender.Danger.Border",
         "Sender.Divider", "Sender.Divider.Strong", "Sender.Divider.Strong.Alt",
         "Sender.Icon.Action", "Sender.Icon.Action.Hover", "Sender.Icon.Checked", "Sender.Icon.Hover",
-        "Sender.Overlay.Busy", "Sender.Overlay.Pressed",
+        "Sender.Overlay.Busy", "Sender.Overlay.Pressed", "Sender.Overlay.Scrim",
         "Sender.Plot.Status",
         "Sender.Signal.Dot", "Sender.State.Border",
         "Sender.Text.Caption", "Sender.Text.Disabled", "Sender.Text.Error",
