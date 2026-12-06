@@ -523,6 +523,28 @@ public class ProbeViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Height_map_moves_to_the_first_grid_point_before_probing()
+    {
+        // A failed map must be restartable from anywhere: the relative probe
+        // program has to travel to the map origin first.
+        var grbl = new OffsetStateGrblService();
+        var vm = new ProbeViewModel(grbl, _settings)
+        {
+            SelectedTool = ProbingType.HeightMap,
+            HmMinX = 10, HmMaxX = 15, HmMinY = 10, HmMaxY = 15,
+            HmGridSizeX = 5, HmGridSizeY = 5,
+        };
+
+        await vm.StartAsync();
+
+        Assert.True(vm.HasHeightMap, vm.LastResult);
+        Assert.Contains("G0X10Y10", grbl.Lines);
+        var origin = grbl.Lines.IndexOf("G0X10Y10");
+        var firstProbe = grbl.Lines.FindIndex(l => l.Contains("G38", StringComparison.OrdinalIgnoreCase));
+        Assert.True(origin >= 0 && origin < firstProbe, $"origin at {origin}, first probe at {firstProbe}");
+    }
+
+    [Fact]
     public void Offset_controls_are_enabled_only_when_the_height_map_will_write_one()
     {
         var vm = new ProbeViewModel(new ClassicGrblService(), _settings);

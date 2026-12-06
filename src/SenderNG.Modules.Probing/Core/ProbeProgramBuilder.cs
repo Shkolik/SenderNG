@@ -518,6 +518,14 @@ public sealed class ProbeProgramBuilder
     public ProbeProgramBuilder BuildHeightMap(HeightMap map, Pos start, bool addPause)
     {
         _program.Clear();
+        // The map is defined in work coordinates but the probe program is relative,
+        // so a retry after a failure would otherwise start from wherever the tool
+        // happens to be. Move to the first grid point (at the safe start Z) before
+        // the snake path so every run probes the same area.
+        Add("G90");
+        Add($"G53G0Z{start.Z.ToString("0.###", CultureInfo.InvariantCulture)}");
+        Add($"G0X{map.Min.X.ToString("0.###", CultureInfo.InvariantCulture)}" +
+            $"Y{map.Min.Y.ToString("0.###", CultureInfo.InvariantCulture)}");
         Add($"G91F{ProbeFeedRate.ToString("0.###", CultureInfo.InvariantCulture)}");
 
         var dir = 1d;

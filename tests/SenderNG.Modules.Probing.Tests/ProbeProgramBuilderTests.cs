@@ -434,6 +434,9 @@ public class ProbeProgramBuilderTests
 
         Assert.Equal(
         [
+            "G90",
+            "G53G0Z5",
+            "G0X0Y0",
             "G91F100",
             "#Probing point 1 of 6",
             "G38.3F100Z-10",
