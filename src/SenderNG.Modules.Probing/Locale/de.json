@@ -105,7 +105,7 @@
     "module.probing.origin.current": "Aktuelle Position",
     "module.probing.heightmapDesc": "Ein Z-Raster über den Bereich tasten. Die Höhenkarte wird relativ zum ersten Tastpunkt gespeichert.",
     "module.probing.area": "Bereich",
-    "module.probing.fromProgram": "Aus Programm",
+    "module.probing.fromProgram": "Aus geladenem Programm lesen",
     "module.probing.fromProgramHint": "X/Y-Grenzen des geladenen Programms übernehmen",
     "module.probing.boundsFromProgram": "Bereich aus Programm gesetzt: X {0}..{1}, Y {2}..{3}",
     "module.probing.noProgramBounds": "Das geladene Programm hat keine X/Y-Fläche",

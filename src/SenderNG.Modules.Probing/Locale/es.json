@@ -105,7 +105,7 @@
     "module.probing.origin.current": "Posición actual",
     "module.probing.heightmapDesc": "Sondee una cuadrícula en Z sobre el área. El mapa se guarda respecto al primer punto sondeado.",
     "module.probing.area": "Área",
-    "module.probing.fromProgram": "Desde programa",
+    "module.probing.fromProgram": "Leer del programa cargado",
     "module.probing.fromProgramHint": "Usar los límites X/Y del programa cargado",
     "module.probing.boundsFromProgram": "Área establecida desde el programa: X {0}..{1}, Y {2}..{3}",
     "module.probing.noProgramBounds": "El programa cargado no tiene área X/Y",

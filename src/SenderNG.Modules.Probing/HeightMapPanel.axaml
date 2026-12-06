@@ -48,18 +48,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
             <Border Grid.Row="1" CornerRadius="0" Background="{DynamicResource Sender.Bg.Panel}" BorderBrush="{DynamicResource Sender.Border}" BorderThickness="1" Padding="6"
                     HorizontalAlignment="Stretch">
                 <StackPanel Spacing="4">
-                    <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Text="{loc:Loc module.probing.area, DText='Area'}" FontWeight="SemiBold" FontSize="11"
-                                   VerticalAlignment="Center" />
-                        <Button Grid.Column="1" Content="{loc:Loc module.probing.fromProgram, DText='From program'}"
-                                Command="{Binding HeightMapFromProgramCommand}"
-                                Height="22" MinHeight="22" Padding="8,0" CornerRadius="0"
-                                FontSize="10" VerticalContentAlignment="Center"
-                                Background="{DynamicResource Sender.Bg.Button}"
-                                Foreground="{DynamicResource Sender.Text.OnButton}"
-                                BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1"
-                                ToolTip.Tip="{loc:Loc module.probing.fromProgramHint, DText='Use the loaded program X/Y bounds'}" />
-                    </Grid>
+                    <TextBlock Text="{loc:Loc module.probing.area, DText='Area'}" FontWeight="SemiBold" FontSize="11" />
                     <Grid ColumnDefinitions="*,64,*,64" RowDefinitions="Auto,Auto" HorizontalAlignment="Stretch">
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="{loc:Loc module.probing.minX, DText='Min X:'}" FontSize="11" VerticalAlignment="Center" Margin="6,0" />
                         <TextBox Grid.Row="0" Grid.Column="1" Classes="num" Width="64" Text="{Binding HmMinX, Mode=TwoWay, Converter={x:Static conv:Converters.NumericText}}"
@@ -101,6 +90,15 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                     <CheckBox Content="{loc:Loc module.probing.setToolOffset, DText='Set work offset'}" IsChecked="{Binding HmSetToolOffset}" FontSize="11" />
                     <TextBlock Text="{loc:Loc module.probing.setToolOffsetHint, DText='Uses the first probed point as the work Z origin.'}"
                                FontSize="10" Foreground="{DynamicResource Sender.Text.Muted.Alt}" TextWrapping="Wrap" MaxWidth="360" HorizontalAlignment="Left" />
+                    <Button Content="{loc:Loc module.probing.fromProgram, DText='Read from loaded program'}"
+                            Command="{Binding HeightMapFromProgramCommand}"
+                            HorizontalAlignment="Left" Margin="6,4,0,0"
+                            Height="22" MinHeight="22" Padding="8,0" CornerRadius="0"
+                            FontSize="10" VerticalContentAlignment="Center"
+                            Background="{DynamicResource Sender.Bg.Button}"
+                            Foreground="{DynamicResource Sender.Text.OnButton}"
+                            BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1"
+                            ToolTip.Tip="{loc:Loc module.probing.fromProgramHint, DText='Use the loaded program X/Y bounds'}" />
                 </StackPanel>
             </Border>
 

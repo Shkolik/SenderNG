@@ -105,7 +105,7 @@
     "module.probing.origin.current": "Текущая позиция",
     "module.probing.heightmapDesc": "Измерьте Z-сетку по области. Карта хранится относительно первой измеренной точки.",
     "module.probing.area": "Область",
-    "module.probing.fromProgram": "Из программы",
+    "module.probing.fromProgram": "Читать из загруженной программы",
     "module.probing.fromProgramHint": "Использовать границы X/Y загруженной программы",
     "module.probing.boundsFromProgram": "Область задана из программы: X {0}..{1}, Y {2}..{3}",
     "module.probing.noProgramBounds": "В загруженной программе нет области X/Y",

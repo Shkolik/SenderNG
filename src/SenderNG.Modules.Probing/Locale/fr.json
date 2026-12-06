@@ -105,7 +105,7 @@
     "module.probing.origin.current": "Position actuelle",
     "module.probing.heightmapDesc": "Sonde une grille Z sur la zone. La carte est enregistrée par rapport au premier point sondé.",
     "module.probing.area": "Zone",
-    "module.probing.fromProgram": "Depuis le programme",
+    "module.probing.fromProgram": "Lire depuis le programme chargé",
     "module.probing.fromProgramHint": "Utiliser les limites X/Y du programme chargé",
     "module.probing.boundsFromProgram": "Zone définie depuis le programme : X {0}..{1}, Y {2}..{3}",
     "module.probing.noProgramBounds": "Le programme chargé n'a pas de zone X/Y",

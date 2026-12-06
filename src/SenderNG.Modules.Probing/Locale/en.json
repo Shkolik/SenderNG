@@ -105,7 +105,7 @@
     "module.probing.origin.current": "Current position",
     "module.probing.heightmapDesc": "Probe a Z grid over the area. The map is stored relative to the first probed point.",
     "module.probing.area": "Area",
-    "module.probing.fromProgram": "From program",
+    "module.probing.fromProgram": "Read from loaded program",
     "module.probing.fromProgramHint": "Use the loaded program X/Y bounds",
     "module.probing.boundsFromProgram": "Area set from program: X {0}..{1}, Y {2}..{3}",
     "module.probing.noProgramBounds": "The loaded program has no X/Y area",
