@@ -271,8 +271,22 @@ public class ProbeViewModel : ViewModelBase
         HeightMapSaveCommand = new DelegateCommand(_ => _ = SaveHeightMapAsync());
         HeightMapLoadCommand = new DelegateCommand(_ => _ = LoadHeightMapAsync());
         HeightMapApplyCommand = new DelegateCommand(_ => ApplyHeightMapToProgram(), _ => HasHeightMap);
+        HeightMapFromProgramCommand = new DelegateCommand(
+            _ => CopyHeightMapBoundsFromProgram(), _ => CanUseProgramBounds);
         Preview3DCommand = new DelegateCommand(_ => OnPreview3D(), _ => Has3DRenderer && HasHeightMap);
         RotationApplyCommand = new DelegateCommand(_ => ApplyRotationToProgram());
+
+        if (_program is not null)
+            _program.ProgramChanged += OnProgramChanged;
+    }
+
+    private void OnProgramChanged()
+    {
+        UiThread.Post(() =>
+        {
+            OnPropertyChanged(nameof(CanUseProgramBounds));
+            HeightMapFromProgramCommand.RaiseCanExecuteChanged();
+        });
     }
 
     // ---------------------------------------------------------------- profiles
@@ -1087,6 +1101,21 @@ public class ProbeViewModel : ViewModelBase
     /// "set work Z zero after probing" checkbox; every other tab always uses it.</summary>
     public bool OffsetControlsEnabled => !IsHeightMap || HmSetToolOffset;
 
+    /// <summary>True when the loaded program has a usable X/Y bounding box; the
+    /// "From program" height-map button is disabled otherwise.</summary>
+    public bool CanUseProgramBounds
+    {
+        get
+        {
+            var target = ProgramTarget;
+            if (target is null || string.IsNullOrEmpty(target.LoadedText))
+                return false;
+            var x = FindLimit(target.Limits, 'X');
+            var y = FindLimit(target.Limits, 'Y');
+            return x is not null && y is not null && x.Min < x.Max && y.Min < y.Max;
+        }
+    }
+
     public HeightMap? HeightMapData { get; private set; }
 
     /// <summary>Raised when the height map changes: the layer (or null when the
@@ -1199,6 +1228,7 @@ public class ProbeViewModel : ViewModelBase
     public DelegateCommand HeightMapSaveCommand { get; private set; } = null!;
     public DelegateCommand HeightMapLoadCommand { get; private set; } = null!;
     public DelegateCommand HeightMapApplyCommand { get; private set; } = null!;
+    public DelegateCommand HeightMapFromProgramCommand { get; private set; } = null!;
     public DelegateCommand Preview3DCommand { get; private set; } = null!;
     public DelegateCommand RotationApplyCommand { get; private set; } = null!;
 
@@ -2171,6 +2201,42 @@ public class ProbeViewModel : ViewModelBase
             else
                 LastResult = ex.Message;
         }
+    }
+
+    private IProgramTransformTarget? ProgramTarget =>
+        _services?.GetService(typeof(IProgramTransformTarget)) as IProgramTransformTarget;
+
+    private static AxisLimits? FindLimit(IReadOnlyList<AxisLimits> limits, char letter)
+        => limits.FirstOrDefault(limit => limit.Letter == letter);
+
+    /// <summary>Fills the height-map area from the loaded program's X/Y bounds.
+    /// The operator otherwise has to type the extents the program already knows.</summary>
+    private void CopyHeightMapBoundsFromProgram()
+    {
+        var program = ProgramTarget;
+        if (program is null || string.IsNullOrEmpty(program.LoadedText))
+        {
+            LastResult = LocText.Resolve("module.probing.noProgramLoaded", "No program loaded");
+            return;
+        }
+
+        var x = FindLimit(program.Limits, 'X');
+        var y = FindLimit(program.Limits, 'Y');
+        if (x is null || y is null || x.Min >= x.Max || y.Min >= y.Max)
+        {
+            LastResult = LocText.Resolve("module.probing.noProgramBounds",
+                "The loaded program has no X/Y area");
+            return;
+        }
+
+        HmMinX = Math.Round(x.Min, 3);
+        HmMaxX = Math.Round(x.Max, 3);
+        HmMinY = Math.Round(y.Min, 3);
+        HmMaxY = Math.Round(y.Max, 3);
+        LastResult = LocText.Format("module.probing.boundsFromProgram",
+            "Area set from program: X {0}..{1}, Y {2}..{3}",
+            ProbeMath.Fmt(HmMinX), ProbeMath.Fmt(HmMaxX), ProbeMath.Fmt(HmMinY), ProbeMath.Fmt(HmMaxY));
+        RefreshPreview();
     }
 
     private void ApplyHeightMapToProgram()

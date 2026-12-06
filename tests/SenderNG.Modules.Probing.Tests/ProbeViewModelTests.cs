@@ -523,6 +523,31 @@ public class ProbeViewModelTests : IDisposable
     }
 
     [Fact]
+    public void From_program_copies_the_loaded_program_XY_bounds()
+    {
+        var grbl = new ClassicGrblService();
+        var target = new TransformTargetStub();
+        var services = new ServiceCollection()
+            .AddSingleton<IGrblService>(grbl)
+            .AddSingleton<IProgramTransformTarget>(target)
+            .BuildServiceProvider();
+        var vm = new ProbeViewModel(grbl, _settings, services);
+
+        Assert.False(vm.CanUseProgramBounds);
+
+        target.LoadGCode("G0 X10 Y20\nG1 X30 Y40 F100");
+        Assert.True(vm.CanUseProgramBounds);
+
+        vm.HeightMapFromProgramCommand.Execute(null);
+
+        Assert.Equal(10, vm.HmMinX);
+        Assert.Equal(30, vm.HmMaxX);
+        Assert.Equal(20, vm.HmMinY);
+        Assert.Equal(40, vm.HmMaxY);
+        Assert.Contains("X 10..30", vm.LastResult);
+    }
+
+    [Fact]
     public async Task Height_map_moves_to_the_first_grid_point_before_probing()
     {
         // A failed map must be restartable from anywhere: the relative probe
