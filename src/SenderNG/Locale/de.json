@@ -218,6 +218,7 @@
     "module.jog.planeHidden": "Zweite Wagen-Ebene ausgeblendet — der Controller meldet weniger Achsen",
     "module.jog.continuous": "Kontinuierlich",
     "module.jog.programRunning": "Beenden Sie zuerst das laufende Programm",
+    "module.jog.notIdle": "Warten, bis die Maschine im Leerlauf ist",
     "module.dro.zeroAxis": "Achse auf 0 setzen",
     "module.dro.zeroAll": "Alle Achsen auf 0 setzen",
     "module.work-parameters.offset": "Versatz",

@@ -308,6 +308,7 @@
     "module.jog.planeHidden": "Вторая плоскость каретки скрыта — контроллер сообщает меньше осей",
     "module.jog.continuous": "Непр.",
     "module.jog.programRunning": "Сначала остановите выполняющуюся программу",
+    "module.jog.notIdle": "Дождитесь, пока станок не перейдёт в состояние готовности",
     "module.dro.zeroAxis": "Обнулить ось",
     "module.dro.zeroAll": "Обнулить все оси",
     "module.work-parameters.offset": "Смещение",

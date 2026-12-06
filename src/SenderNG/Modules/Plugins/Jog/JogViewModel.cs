@@ -403,6 +403,8 @@ public class JogViewModel : ViewModelBase
     private bool _continuousStarting;
     private bool _continuousCancelRequested;
     private int _continuousGeneration;
+    private int _jogEpoch;
+    private MachineState? _lastState;
 
     public bool IsContinuousStep => SelectedDistance == JogConfig.ContinuousDistance;
     public bool ContinuousActive => _continuousTag is not null;
@@ -451,7 +453,10 @@ public class JogViewModel : ViewModelBase
         if (!IsContinuousStep || string.IsNullOrWhiteSpace(tag) || _continuousTag is not null
             || _continuousStarting || !_grbl.IsConnected || !ContinuousTravelKnown(tag, mergeBoth))
             return;                                   // step mode, empty tag, held, in flight, or no travel
+        if (!MachineIsIdle())
+            return;
 
+        _jogEpoch++;
         _continuousStarting = true;
         _continuousCancelRequested = false;
         var generation = ++_continuousGeneration;
@@ -506,9 +511,10 @@ public class JogViewModel : ViewModelBase
                 _continuousCancelRequested = true;    // release arrived before the start landed
                 // If the controller never acks the jog line (the reply can be lost
                 // after a probe), waiting for SendAsync before cancelling lets a
-                // continuous jog run to the hard limit. Force a cancel shortly after
-                // the release; the line itself has long since been written.
+                // continuous jog run to the hard limit. Cancel now and repeat for a
+                // moment so a $J that only starts later is caught too.
                 var generation = _continuousGeneration;
+                _ = RepeatJogCancelAsync(_jogEpoch);
                 _ = ForceCancelAfterReleaseAsync(generation);
             }
             return;
@@ -544,13 +550,41 @@ public class JogViewModel : ViewModelBase
             OnPropertyChanged(nameof(CanJog));
         }
         Status = string.Empty;                          // the run is over: drop any jog message
-        SendJogCancel();
+        _ = RepeatJogCancelAsync(_jogEpoch);
     }
 
     private void SendJogCancel()
     {
         try { _grbl.SendRealtime(GrblRealtime.JogCancel); }   // 0x85 — decelerate, flush, Idle
-        catch (InvalidOperationException) { }                  // disconnected: nothing to cancel
+        catch (Exception) { }                                  // disconnected: nothing to cancel
+    }
+
+    /// <summary>Only an idle controller accepts a jog. After an alarm/probe failure
+    /// the board can still be in Alarm/Hold/Run; queueing $J behind that is what
+    /// let a "brief" continuous press run away once motion started.</summary>
+    private bool MachineIsIdle()
+    {
+        var status = _lastState?.Status;
+        if (string.IsNullOrEmpty(status) || status.Equals("Idle", StringComparison.OrdinalIgnoreCase))
+            return true;
+        Status = LocText.Resolve("module.jog.notIdle", "Wait until the machine is idle");
+        return false;
+    }
+
+    /// <summary>A lost key-up after a probe failure can leave a $J line queued in
+    /// the controller. Repeat the jog cancel for a moment: an early 0x85 is
+    /// harmless, and a later one catches a jog that only starts once the queued
+    /// motion finishes. A new jog bumps the epoch and stops the repeats.</summary>
+    private async Task RepeatJogCancelAsync(int epoch)
+    {
+        SendJogCancel();
+        foreach (var delay in new[] { 150, 300, 600, 1200 })
+        {
+            await Task.Delay(delay);
+            if (epoch != _jogEpoch)
+                return;
+            SendJogCancel();
+        }
     }
 
     private bool ContinuousTravelKnown(string tag, bool allGantries)
@@ -668,6 +702,7 @@ public class JogViewModel : ViewModelBase
             Status = LocText.Resolve("module.jog.programRunning", "Stop the running program first");
             return;
         }
+        _jogEpoch++;                 // a step jog also ends any pending cancel repeats
         try
         {
             await _grbl.SendAsync($"$J=G91 {BuildJogWords(tag, _ => SelectedDistance, allGantries)} F{Fmt(SelectedSpeed)}");
@@ -755,6 +790,7 @@ public class JogViewModel : ViewModelBase
         if (state is null)
             return;
 
+        _lastState = state;
         OnPropertyChanged(nameof(ContinuousAvailable));   // before the early-return below
         // Letters ride along with the count: the handshake pushes the [AXS:]
         // letters right before the first state report, and a reconnect to a

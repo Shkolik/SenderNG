@@ -218,6 +218,7 @@
     "module.jog.planeHidden": "Second plan de chariot masqué — le contrôleur signale moins d'axes",
     "module.jog.continuous": "Continu",
     "module.jog.programRunning": "Arrêtez d'abord le programme en cours",
+    "module.jog.notIdle": "Attendez que la machine soit au repos",
     "module.dro.zeroAxis": "Mettre l'axe à zéro",
     "module.dro.zeroAll": "Mettre tous les axes à zéro",
     "module.work-parameters.offset": "Décalage",

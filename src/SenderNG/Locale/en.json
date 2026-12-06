@@ -218,6 +218,7 @@
     "module.jog.planeHidden": "Second carriage plane hidden — the controller reports fewer axes",
     "module.jog.continuous": "Continuous",
     "module.jog.programRunning": "Stop the running program first",
+    "module.jog.notIdle": "Wait until the machine is idle",
     "module.dro.zeroAxis": "Zero axis",
     "module.dro.zeroAll": "Zero all axes",
     "module.work-parameters.offset": "Offset",

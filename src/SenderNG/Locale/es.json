@@ -218,6 +218,7 @@
     "module.jog.planeHidden": "Segundo plano del carro oculto: el controlador informa menos ejes",
     "module.jog.continuous": "Continuo",
     "module.jog.programRunning": "Detenga primero el programa en ejecución",
+    "module.jog.notIdle": "Espere a que la máquina esté inactiva",
     "module.dro.zeroAxis": "Poner el eje a cero",
     "module.dro.zeroAll": "Poner todos los ejes a cero",
     "module.work-parameters.offset": "Desplazamiento",

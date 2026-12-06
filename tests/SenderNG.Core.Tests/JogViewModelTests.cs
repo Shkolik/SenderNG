@@ -243,6 +243,22 @@ public class JogViewModelTests
     }
 
     [Fact]
+    public void Jog_is_refused_while_the_controller_is_not_idle()
+    {
+        var sent = new List<string>();
+        var grbl = new RecordingGrbl(sent,
+            capabilities: ControllerCapabilities.Unknown with { MaxTravel = [200, 300, 100, 50] });
+        grbl.Push(new MachineState(4) { Status = "Alarm" });
+        var vm = new JogViewModel(grbl, MakeSettings());
+        vm.IsDistance3 = true;
+
+        vm.StartContinuousJog("X-");
+
+        Assert.Empty(sent);
+        Assert.Contains("idle", vm.Status!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void Continuous_press_sends_one_travel_jog()
     {
         var sent = new List<string>();
