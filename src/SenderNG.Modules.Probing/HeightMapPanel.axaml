@@ -67,6 +67,15 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                                  Height="24" MinHeight="24" CornerRadius="0" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1"
                                  FontSize="11" Padding="4,0" VerticalContentAlignment="Center" />
                     </Grid>
+                    <Button Content="{loc:Loc module.probing.fromProgram, DText='Read from loaded program'}"
+                            Command="{Binding HeightMapFromProgramCommand}"
+                            HorizontalAlignment="Left" Margin="6,4,0,0"
+                            Height="22" MinHeight="22" Padding="8,0" CornerRadius="0"
+                            FontSize="10" VerticalContentAlignment="Center"
+                            Background="{DynamicResource Sender.Bg.Button}"
+                            Foreground="{DynamicResource Sender.Text.OnButton}"
+                            BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1"
+                            ToolTip.Tip="{loc:Loc module.probing.fromProgramHint, DText='Use the loaded program X/Y bounds'}" />
                 </StackPanel>
             </Border>
 
@@ -90,15 +99,6 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                     <CheckBox Content="{loc:Loc module.probing.setToolOffset, DText='Set work offset'}" IsChecked="{Binding HmSetToolOffset}" FontSize="11" />
                     <TextBlock Text="{loc:Loc module.probing.setToolOffsetHint, DText='Uses the first probed point as the work Z origin.'}"
                                FontSize="10" Foreground="{DynamicResource Sender.Text.Muted.Alt}" TextWrapping="Wrap" MaxWidth="360" HorizontalAlignment="Left" />
-                    <Button Content="{loc:Loc module.probing.fromProgram, DText='Read from loaded program'}"
-                            Command="{Binding HeightMapFromProgramCommand}"
-                            HorizontalAlignment="Left" Margin="6,4,0,0"
-                            Height="22" MinHeight="22" Padding="8,0" CornerRadius="0"
-                            FontSize="10" VerticalContentAlignment="Center"
-                            Background="{DynamicResource Sender.Bg.Button}"
-                            Foreground="{DynamicResource Sender.Text.OnButton}"
-                            BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1"
-                            ToolTip.Tip="{loc:Loc module.probing.fromProgramHint, DText='Use the loaded program X/Y bounds'}" />
                 </StackPanel>
             </Border>
 
