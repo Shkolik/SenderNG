@@ -85,6 +85,11 @@ public class ProbeRunnerTests
 
         Assert.True(result.Success);
         Assert.Equal("Probing point 1 of 4", result.LastMessage);
+
+        var progress = new CaptureProgress();
+        await runner.ExecuteAsync(["#Probing point 1 of 4", "G38.3F100Z-5"],
+            TestContext.Current.CancellationToken, progress);
+        Assert.Equal(["Probing point 1 of 4"], progress.Values);
         Assert.Single(result.Positions);
     }
 
@@ -239,5 +244,11 @@ public class ProbeRunnerTests
         {
             lock (_gate) _events.Add(e);
         }
+    }
+
+    private sealed class CaptureProgress : IProgress<string>
+    {
+        public List<string> Values { get; } = new();
+        public void Report(string value) => Values.Add(value);
     }
 }

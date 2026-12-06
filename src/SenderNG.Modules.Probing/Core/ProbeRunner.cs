@@ -72,7 +72,8 @@ public sealed class ProbeRunner
     /// previous probe position (ioSender's retract marker) and "pause" waits for
     /// cycle start (no-op in v0 - the pause is informational only).
     /// </summary>
-    public async Task<ProbeRunResult> ExecuteAsync(IReadOnlyList<string> program, CancellationToken cancellationToken = default)
+    public async Task<ProbeRunResult> ExecuteAsync(IReadOnlyList<string> program,
+        CancellationToken cancellationToken = default, IProgress<string>? progress = null)
     {
         var result = new ProbeRunResult();
 
@@ -84,6 +85,7 @@ public sealed class ProbeRunner
             if (line.StartsWith('#'))
             {
                 result.LastMessage = line[1..];
+                progress?.Report(result.LastMessage);
                 continue;
             }
 

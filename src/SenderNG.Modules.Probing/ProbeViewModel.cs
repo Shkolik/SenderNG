@@ -1478,7 +1478,8 @@ public class ProbeViewModel : ViewModelBase
         ProbeRunResult result;
         try
         {
-            result = await _runner.ExecuteAsync(builder.Lines, _cts!.Token);
+            result = await _runner.ExecuteAsync(builder.Lines, _cts!.Token,
+                new DelegateProgress(message => LastResult = message));
         }
         finally
         {
@@ -2240,6 +2241,15 @@ public class ProbeViewModel : ViewModelBase
     // ----------------------------------------------------------------- helpers
 
     private Dictionary<string, bool> ReadEnabledTools() => ProbingModule.ReadEnabledTools(_profile);
+
+    /// <summary>Synchronous progress adapter: the probe loop reports the current
+    /// point between sent lines, and the status text must update in order (a
+    /// posted Progress&lt;T&gt; callback could otherwise arrive after the final
+    /// result and overwrite it).</summary>
+    private sealed class DelegateProgress(Action<string> report) : IProgress<string>
+    {
+        public void Report(string value) => report(value);
+    }
 }
 
 /// <summary>One tab of ProbeView's tool TabControl (see
