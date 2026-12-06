@@ -85,6 +85,28 @@ auto-hide overlay at default `Auto` visibility — the whole outer bar fades in
 over the content when the pointer nears the right edge; `AllowAutoHide="False"`
 restores classic, non-overlaying scrollbars there.
 
+## 4. A second line inside a row's editor stack resizes the row — and drags its trailing button
+
+**Where it bit us:** the Profiles leaf's optional-axis rows (`MachineAxesView`). A rotary
+axis adds two pivot inputs; they lived in the row's editor stack, directly under the axis
+table:
+
+- their **height** made the row taller than its 24px editor line, and the Delete button —
+  a neighbour in the row wrapper, `VerticalAlignment="Center"` — slid down to the middle
+  of the pivot inputs. The button moved the moment the kind picker changed to Rotary.
+- their **width** (a long caption plus two value boxes on one line) made the row wider
+  than the axis table. The wrapper's trailing column is `*`, so the extra width landed
+  *between* the CAM alias cell and the button, which jumped out past the table's right
+  edge.
+
+**The fix:** the pivot line is its own element under the row (`AxisPivotFields`), not part
+of the shared editor grid; the Delete button is `VerticalAlignment="Top"` on the editor
+line; and the caption sits above the two boxes so the block is narrower than the table it
+hangs under. The shared axis columns keep their measured widths (they are driven by the
+editors, not by the second line), so plane rows, optional rows and the header still line
+up. Regression coverage:
+`MachineAxesViewHeadlessTests.A_rotary_row_keeps_its_delete_button_on_the_editors_line`.
+
 ## Checking in on gotchas
 
 - The headless test project (`tests/SenderNG.Tests`, xUnit v3 +

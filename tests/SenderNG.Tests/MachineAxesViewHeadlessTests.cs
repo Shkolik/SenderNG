@@ -636,6 +636,131 @@ public class MachineAxesViewHeadlessTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task A_plane_row_set_to_rotary_still_exposes_its_pivot_inputs()
+    {
+        // The kind picker is live on the locked plane rows too. The resolver flags a rotary
+        // axis inside a plane as a problem, but the editor must still show the two origin
+        // coordinates under that row so the operator can fix it (or switch it back) —
+        // moving the pivot line out of the row template must not drop it for base rows.
+        var prev = LocalizationService.Current;
+        try
+        {
+            LocalizationService.Current = Loc;
+            var settings = MakeSettings();
+            var profile = settings.Load();
+            var editor = new MachineAxesViewModel(settings, Loc.Resolve, profile.Id);
+            var row = editor.Planes[0].Axes[0];
+            row.ApplyKind(AxisKind.Rotary);
+            Assert.Equal(2, row.Pivots.Count);
+
+            var view = new MachineAxesView { DataContext = editor };
+            var window = new Window { Width = 700, Height = 900, Content = view };
+            window.Show();
+            for (var i = 0; i < 4; i++)
+                await Pump();
+
+            var grid = GridOf(view, row, editor.IndexChoices);
+            var rowBottom = Position(grid, view).Y + grid.Bounds.Height;
+            var boxes = view.GetVisualDescendants().OfType<TextBox>()
+                .Where(t => row.Pivots.Any(p => ReferenceEquals(t.DataContext, p))).ToList();
+            Assert.Equal(2, boxes.Count);
+            Assert.All(boxes, b => Assert.True(Position(b, view).Y >= rowBottom,
+                $"pivot input top {Position(b, view).Y} is above the plane row's bottom {rowBottom}"));
+
+            // …and the row still carries no delete button: only optional rows are removable.
+            Assert.DoesNotContain(view.GetVisualDescendants().OfType<Button>(),
+                b => b.Name == "AxisDeleteButton" && ReferenceEquals(b.DataContext, row));
+
+            window.Close();
+        }
+        finally
+        {
+            LocalizationService.Current = prev;
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task A_rotary_row_keeps_its_delete_button_on_the_editors_line()
+    {
+        // Regression: the pivot inputs used to live inside the row's editor grid. Their
+        // width stretched the optional row (pushing the delete button out past the CAM
+        // alias column, wide of the table) and their height centred the button halfway
+        // down the row. They are a separate line under the table now: the button keeps
+        // the editors' line and the same x whether or not the row is rotary.
+        var prev = LocalizationService.Current;
+        try
+        {
+            LocalizationService.Current = Loc;
+            var settings = MakeSettings();
+            var foam = settings.CreateProfile("foam", MachineTypes.Foam);
+            settings.Activate(foam.Id);
+            var editor = new MachineAxesViewModel(settings, Loc.Resolve, foam.Id);
+            editor.AddAxisCommand.Execute(null);              // rotary, with its pivot row
+            editor.AddAxisCommand.Execute(null);              // plain linear, for the x comparison
+            var rotary = editor.OptionalAxes[0];
+            var linear = editor.OptionalAxes[1];
+            rotary.ApplyKind(AxisKind.Rotary);
+            rotary.ApplyDirection(AxisDirection.Length);
+
+            var view = new MachineAxesView { DataContext = editor };
+            var window = new Window { Width = 700, Height = 900, Content = view };
+            window.Show();
+            for (var i = 0; i < 4; i++)
+                await Pump();
+
+            var rotaryGrid = GridOf(view, rotary, editor.IndexChoices);
+            var rotaryDel = DelButton(view, rotary);
+            var linearDel = DelButton(view, linear);
+            var alias = rotaryGrid.Children.Single(c => Grid.GetColumn(c) == 5);
+
+            // The button sits on the editors' own line, never centred against the
+            // pivot block below it.
+            Assert.True(Math.Abs(Position(rotaryGrid, view).Y - Position(rotaryDel, view).Y) < 1,
+                $"delete button top {Position(rotaryDel, view).Y} is not the editor line {Position(rotaryGrid, view).Y}");
+
+            // …and immediately after the CAM alias column, instead of out past it.
+            var gap = Position(rotaryDel, view).X - (Position(alias, view).X + alias.Bounds.Width);
+            Assert.InRange(gap, 0, 24);
+
+            // The pivot line must not widen the row: the linear row's button matches the
+            // rotary row's x.
+            Assert.True(Math.Abs(Position(rotaryDel, view).X - Position(linearDel, view).X) < 1,
+                $"pivot block moved the delete button: {Position(rotaryDel, view).X} vs {Position(linearDel, view).X}");
+
+            // The two pivot inputs render below the editor line, not inside it.
+            var rowBottom = Position(rotaryGrid, view).Y + rotaryGrid.Bounds.Height;
+            var pivotBoxes = view.GetVisualDescendants().OfType<TextBox>()
+                .Where(t => rotary.Pivots.Any(p => ReferenceEquals(t.DataContext, p))).ToList();
+            Assert.Equal(2, pivotBoxes.Count);
+            Assert.All(pivotBoxes, b => Assert.True(Position(b, view).Y >= rowBottom,
+                $"pivot input top {Position(b, view).Y} is above the row's bottom {rowBottom}"));
+
+            // The caption heads that second line, under the table (the tooltip carries
+            // the long hint, hence a wrapped caption rather than an inline one).
+            var caption = view.GetVisualDescendants().OfType<TextBlock>()
+                .Single(t => ReferenceEquals(t.DataContext, rotary) && t.Text == Loc.T("appSettings.axes.pivot"));
+            Assert.True(Position(caption, view).Y >= rowBottom);
+
+            // A linear optional row renders no pivot line at all.
+            Assert.DoesNotContain(
+                view.GetVisualDescendants().OfType<TextBox>(),
+                t => linear.Pivots.Any(p => ReferenceEquals(t.DataContext, p)));
+
+            window.Close();
+        }
+        finally
+        {
+            LocalizationService.Current = prev;
+        }
+    }
+
+    /// <summary>The optional row's delete button (named in the template, so a recycled
+    /// container or an inner ComboBox button is never mistaken for it).</summary>
+    private static Button DelButton(Visual root, MachineAxisRowViewModel row) =>
+        root.GetVisualDescendants().OfType<Button>()
+            .Single(b => b.Name == "AxisDeleteButton" && ReferenceEquals(b.DataContext, row));
+
     /// <summary>The row's own axis-table grid: the first Grid above its index picker.</summary>
     private static Grid GridOf(Visual root, MachineAxisRowViewModel row, IReadOnlyList<AxisIndexChoice> choices) =>
         root.GetVisualDescendants().OfType<ComboBox>()

@@ -115,6 +115,30 @@ public class AppSettingsViewModelTests
         }
     }
 
+    /// <summary>A numeric field with a unit and one without: the App Settings card must
+    /// show "Distance [100] mm" and leave a dimensionless count bare.</summary>
+    private sealed class UnitFieldStubModule : IModule, IModuleSettingsProvider
+    {
+        public string Id => "unitf";
+        public string Name => "Unit field";
+        public string Description => "Description.";
+        public int Order => 61;
+        public bool IsVisibleByDefault => true;
+        public bool CanHide => true;
+        public IReadOnlyList<HotKey> HotKeys => [];
+        public void RegisterServices(IServiceCollection services) { }
+        public object CreateViewModel(IServiceProvider sp) => new object();
+        public object CreateView(object vm) => new object();
+
+        public IEnumerable<ModuleSettingField> GetSettingFields()
+        {
+            yield return new ModuleSettingField("Distance", () => 100d, _ => { },
+                key: "module.stepper-calibration.distance", unitKey: "common.mm", unit: "mm");
+            yield return new ModuleSettingField("Visible tools", () => 8d, _ => { },
+                key: "module.offsets-table.visibleTools");
+        }
+    }
+
     // A private instance (not TestLocalization.Locale): this fixture's SetLocale("ru")
     // calls must never race other test classes that read the shared English static.
     private static readonly LocalizationService Loc =
@@ -545,6 +569,46 @@ public class AppSettingsViewModelTests
                 Loc.SetLocale("ru");
                 // locale-changed triggers RefreshFields, re-resolving each keyed label.
                 Assert.Equal("Диагональные перемещения", boolField.Label);
+            }
+            finally
+            {
+                Loc.SetLocale("en");
+            }
+        }
+    }
+
+    [Fact]
+    public void Generic_numeric_field_shows_the_unit_its_declaration_carries()
+    {
+        var (_, settings) = MakeSettings();
+        var vm = new AppSettingsViewModel(settings, new IModule[] { new UnitFieldStubModule() }, Loc);
+        var moduleLeaf = Leaf(vm, "unitf");
+
+        var distance = moduleLeaf.Fields[0];
+        Assert.Equal("Distance", distance.Label);
+        Assert.Equal("mm", distance.Unit);
+        Assert.True(distance.HasUnit);
+
+        // The count declares no unit and must stay bare — an invented suffix would be a lie.
+        var tools = moduleLeaf.Fields[1];
+        Assert.Equal("Visible tools", tools.Label);
+        Assert.False(tools.HasUnit);
+    }
+
+    [Fact]
+    public void Generic_numeric_field_unit_relocalizes_on_language_change()
+    {
+        var (_, settings) = MakeSettings();
+        var vm = new AppSettingsViewModel(settings, new IModule[] { new UnitFieldStubModule() }, Loc);
+        var distance = Leaf(vm, "unitf").Fields[0];
+
+        if (Loc.AvailableLocales.Contains("ru"))
+        {
+            try
+            {
+                Loc.SetLocale("ru");
+                Assert.Equal("Расстояние", distance.Label);
+                Assert.Equal("мм", distance.Unit);
             }
             finally
             {

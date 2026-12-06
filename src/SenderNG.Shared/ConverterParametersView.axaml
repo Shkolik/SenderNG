@@ -46,42 +46,60 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
              x:Class="SenderNG.Modules.Shared.ConverterParametersView"
              x:DataType="vm:ConverterParametersViewModel">
 
+    <UserControl.Styles>
+        <!-- Units ride right after their input, quiet and small: the value is the
+             operator's number, the unit is a reminder. -->
+        <Style Selector="TextBlock.unit">
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="Foreground" Value="{DynamicResource Sender.Text.Muted.Alt}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </UserControl.Styles>
+
     <StackPanel Spacing="6" Margin="8">
-        <!-- One shared grid: label and input columns are common to every row,
-             so all labels line up with their inputs and the inputs in each
-             column start at the same x (labels right-align onto the inputs). -->
-        <Grid ColumnDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="6"
+        <!-- One shared grid: label, input and unit columns are common to every row,
+             so all labels line up with their inputs, the units line up beside them,
+             and the right-hand group starts at one x. -->
+        <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6"
               RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
             <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding ZHomeLabel}" FontSize="11" Foreground="{DynamicResource Sender.Text.Secondary}" HorizontalAlignment="Right" VerticalAlignment="Center" />
             <TextBox Classes="num" Grid.Row="0" Grid.Column="1" Text="{Binding ZHome, Mode=TwoWay, Converter={x:Static conv:Converters.NumericText}}" FontSize="12" Height="22" Width="70"
                      CornerRadius="0" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" />
+            <TextBlock Grid.Row="0" Grid.Column="2" Classes="unit" Text="{Binding MmUnit}" />
             <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding ZRapidsLabel}" FontSize="11" Foreground="{DynamicResource Sender.Text.Secondary}" HorizontalAlignment="Right" VerticalAlignment="Center" />
             <TextBox Classes="num" Grid.Row="1" Grid.Column="1" Text="{Binding ZRapids, Mode=TwoWay, Converter={x:Static conv:Converters.NumericText}}" FontSize="12" Height="22" Width="70"
                      CornerRadius="0" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" />
+            <TextBlock Grid.Row="1" Grid.Column="2" Classes="unit" Text="{Binding MmUnit}" />
             <TextBlock Grid.Row="2" Grid.Column="0" Text="{Binding ZSafeLabel}" FontSize="11" Foreground="{DynamicResource Sender.Text.Secondary}" HorizontalAlignment="Right" VerticalAlignment="Center" />
             <TextBox Classes="num" Grid.Row="2" Grid.Column="1" Text="{Binding ZSafe, Mode=TwoWay, Converter={x:Static conv:Converters.NumericText}}" FontSize="12" Height="22" Width="70"
                      CornerRadius="0" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" />
+            <TextBlock Grid.Row="2" Grid.Column="2" Classes="unit" Text="{Binding MmUnit}" />
             <TextBlock Grid.Row="3" Grid.Column="0" Text="{Binding ZMinLabel}" FontSize="11" Foreground="{DynamicResource Sender.Text.Secondary}" HorizontalAlignment="Right" VerticalAlignment="Center" />
             <TextBox Classes="num" Grid.Row="3" Grid.Column="1" Text="{Binding ZMin, Mode=TwoWay, Converter={x:Static conv:Converters.NumericText}}" FontSize="12" Height="22" Width="70"
                      CornerRadius="0" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" />
+            <TextBlock Grid.Row="3" Grid.Column="2" Classes="unit" Text="{Binding MmUnit}" />
             <TextBlock Grid.Row="4" Grid.Column="0" Text="{Binding ScaleXLabel}" FontSize="11" Foreground="{DynamicResource Sender.Text.Secondary}" HorizontalAlignment="Right" VerticalAlignment="Center" />
             <TextBox Classes="num" Grid.Row="4" Grid.Column="1" Text="{Binding ScaleX, Mode=TwoWay, Converter={x:Static conv:Converters.NumericText}}" FontSize="12" Height="22" Width="70"
                      CornerRadius="0" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" />
 
-            <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding RpmLabel}" FontSize="11" Foreground="{DynamicResource Sender.Text.Secondary}" HorizontalAlignment="Right" VerticalAlignment="Center" />
-            <TextBox Classes="num" Grid.Row="0" Grid.Column="3" Text="{Binding RPM, Mode=TwoWay, Converter={x:Static conv:Converters.NumericText}}" FontSize="12" Height="22" Width="70"
+            <TextBlock Grid.Row="0" Grid.Column="3" Text="{Binding RpmLabel}" FontSize="11" Foreground="{DynamicResource Sender.Text.Secondary}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+            <TextBox Classes="num" Grid.Row="0" Grid.Column="4" Text="{Binding RPM, Mode=TwoWay, Converter={x:Static conv:Converters.NumericText}}" FontSize="12" Height="22" Width="70"
                      CornerRadius="0" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" />
-            <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding ToolDiameterLabel}" FontSize="11" Foreground="{DynamicResource Sender.Text.Secondary}" HorizontalAlignment="Right" VerticalAlignment="Center" />
-            <TextBox Classes="num" Grid.Row="1" Grid.Column="3" Text="{Binding ToolDiameter, Mode=TwoWay, Converter={x:Static conv:Converters.NumericText}}" FontSize="12" Height="22" Width="70"
+            <TextBlock Grid.Row="0" Grid.Column="5" Classes="unit" Text="{Binding RpmUnit}" />
+            <TextBlock Grid.Row="1" Grid.Column="3" Text="{Binding ToolDiameterLabel}" FontSize="11" Foreground="{DynamicResource Sender.Text.Secondary}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+            <TextBox Classes="num" Grid.Row="1" Grid.Column="4" Text="{Binding ToolDiameter, Mode=TwoWay, Converter={x:Static conv:Converters.NumericText}}" FontSize="12" Height="22" Width="70"
                      CornerRadius="0" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" />
-            <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding FeedRateLabel}" FontSize="11" Foreground="{DynamicResource Sender.Text.Secondary}" HorizontalAlignment="Right" VerticalAlignment="Center" />
-            <TextBox Classes="num" Grid.Row="2" Grid.Column="3" Text="{Binding FeedRate, Mode=TwoWay, Converter={x:Static conv:Converters.NumericText}}" FontSize="12" Height="22" Width="70"
+            <TextBlock Grid.Row="1" Grid.Column="5" Classes="unit" Text="{Binding MmUnit}" />
+            <TextBlock Grid.Row="2" Grid.Column="3" Text="{Binding FeedRateLabel}" FontSize="11" Foreground="{DynamicResource Sender.Text.Secondary}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+            <TextBox Classes="num" Grid.Row="2" Grid.Column="4" Text="{Binding FeedRate, Mode=TwoWay, Converter={x:Static conv:Converters.NumericText}}" FontSize="12" Height="22" Width="70"
                      CornerRadius="0" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" />
-            <TextBlock Grid.Row="3" Grid.Column="2" Text="{Binding PlungeRateLabel}" FontSize="11" Foreground="{DynamicResource Sender.Text.Secondary}" HorizontalAlignment="Right" VerticalAlignment="Center" />
-            <TextBox Classes="num" Grid.Row="3" Grid.Column="3" Text="{Binding PlungeRate, Mode=TwoWay, Converter={x:Static conv:Converters.NumericText}}" FontSize="12" Height="22" Width="70"
+            <TextBlock Grid.Row="2" Grid.Column="5" Classes="unit" Text="{Binding MmPerMinUnit}" />
+            <TextBlock Grid.Row="3" Grid.Column="3" Text="{Binding PlungeRateLabel}" FontSize="11" Foreground="{DynamicResource Sender.Text.Secondary}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+            <TextBox Classes="num" Grid.Row="3" Grid.Column="4" Text="{Binding PlungeRate, Mode=TwoWay, Converter={x:Static conv:Converters.NumericText}}" FontSize="12" Height="22" Width="70"
                      CornerRadius="0" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" />
-            <TextBlock Grid.Row="4" Grid.Column="2" Text="{Binding ScaleYLabel}" FontSize="11" Foreground="{DynamicResource Sender.Text.Secondary}" HorizontalAlignment="Right" VerticalAlignment="Center" />
-            <TextBox Classes="num" Grid.Row="4" Grid.Column="3" Text="{Binding ScaleY, Mode=TwoWay, Converter={x:Static conv:Converters.NumericText}}" FontSize="12" Height="22" Width="70"
+            <TextBlock Grid.Row="3" Grid.Column="5" Classes="unit" Text="{Binding MmPerMinUnit}" />
+            <TextBlock Grid.Row="4" Grid.Column="3" Text="{Binding ScaleYLabel}" FontSize="11" Foreground="{DynamicResource Sender.Text.Secondary}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+            <TextBox Classes="num" Grid.Row="4" Grid.Column="4" Text="{Binding ScaleY, Mode=TwoWay, Converter={x:Static conv:Converters.NumericText}}" FontSize="12" Height="22" Width="70"
                      CornerRadius="0" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" />
         </Grid>
 

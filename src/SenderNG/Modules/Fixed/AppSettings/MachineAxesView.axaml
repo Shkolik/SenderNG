@@ -158,61 +158,82 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                              Padding="4,0" PlaceholderText="—"
                              ToolTip.Tip="{loc:Loc appSettings.axes.aliasHint}" />
                 </Grid>
-
-                <!-- Invariant 7: a rotary axis shows exactly two pivot inputs, labelled by
-                     the two directions perpendicular to its own; a linear row shows none. -->
-                <StackPanel Orientation="Horizontal" Spacing="8" Margin="26,2,0,0"
-                            IsVisible="{Binding IsRotary}">
-                    <TextBlock Text="{loc:Loc appSettings.axes.pivot}" FontSize="10" Foreground="{DynamicResource Sender.Text.Secondary}"
-                               VerticalAlignment="Center"
-                               ToolTip.Tip="{loc:Loc appSettings.axes.pivotHint}" />
-                    <ItemsControl ItemsSource="{Binding Pivots}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <StackPanel Orientation="Horizontal" Spacing="8" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:AxisPivotRowViewModel">
-                                <StackPanel Orientation="Horizontal" Spacing="3">
-                                    <TextBlock Text="{Binding Label}" FontSize="11" Foreground="{DynamicResource Sender.Text.Primary}"
-                                               FontWeight="SemiBold" VerticalAlignment="Center"
-                                               ToolTip.Tip="{Binding LabelHint}" />
-                                    <TextBox Classes="num" Text="{Binding ValueText, Mode=OneWay}"
-                                             TextChanged="OnPivotTextChanged"
-                                             Width="66" Height="24" MinHeight="24" FontSize="11"
-                                             CornerRadius="0" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1"
-                                             VerticalContentAlignment="Center" Padding="4,0" />
-                                </StackPanel>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
             </StackPanel>
         </DataTemplate>
 
-        <!-- A locked base row: the preset fixes its count and order, so no delete button. -->
+        <!-- Invariant 7's two pivot inputs, on their own line under the axis table rather
+             than inside the AxisFields grid. Two reasons, both layout bugs the old inline
+             row had: as part of the row's editor stack their width widened the optional row
+             (its star column grew to fit the caption and pushed the delete button out past
+             the table), and their height centred that button halfway down the row. As a
+             separate line they size themselves, the editors keep the table's width, and the
+             button keeps the editors' line. The caption sits above the inputs so the block
+             fits that width: caption + two value boxes on one line was wider than the
+             columns it hung under. -->
+        <DataTemplate x:Key="AxisPivotFields" x:DataType="vm:MachineAxisRowViewModel">
+            <StackPanel Orientation="Vertical" Spacing="2" Margin="26,3,0,0"
+                        HorizontalAlignment="Left"
+                        IsVisible="{Binding IsRotary}">
+                <TextBlock Text="{loc:Loc appSettings.axes.pivot}" FontSize="10"
+                           Foreground="{DynamicResource Sender.Text.Secondary}"
+                           TextWrapping="Wrap" MaxWidth="320"
+                           ToolTip.Tip="{loc:Loc appSettings.axes.pivotHint}" />
+                <ItemsControl ItemsSource="{Binding Pivots}" HorizontalAlignment="Left">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" Spacing="8" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:AxisPivotRowViewModel">
+                            <StackPanel Orientation="Horizontal" Spacing="3">
+                                <TextBlock Text="{Binding Label}" FontSize="11" Foreground="{DynamicResource Sender.Text.Primary}"
+                                           FontWeight="SemiBold" VerticalAlignment="Center"
+                                           ToolTip.Tip="{Binding LabelHint}" />
+                                <TextBox Classes="num" Text="{Binding ValueText, Mode=OneWay}"
+                                         TextChanged="OnPivotTextChanged"
+                                         Width="66" Height="24" MinHeight="24" FontSize="11"
+                                         CornerRadius="0" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1"
+                                         VerticalContentAlignment="Center" Padding="4,0" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- A locked base row: the preset fixes its count and order, so no delete button.
+             The pivot line stays available here too: the kind picker is live on every row,
+             and a plane row set to Rotary must still expose its rotation origin even though
+             the resolver flags that placement as a problem. -->
         <DataTemplate x:Key="AxisRow" x:DataType="vm:MachineAxisRowViewModel">
-            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource AxisFields}"
-                            Margin="0,1,0,1" />
+            <StackPanel Margin="0,1,0,1">
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource AxisFields}" />
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource AxisPivotFields}" />
+            </StackPanel>
         </DataTemplate>
 
         <!-- An optional row is deletable: the button sits immediately after the CAM alias,
-             beside the row it belongs to. The wrapper does NOT redeclare the shared column
+             beside the line it belongs to. The wrapper does NOT redeclare the shared column
              set: a second spacing-bearing grid over the same SharedSizeGroup scope as the
              AxisFields grid inside the ContentControl sends Avalonia's layout into an
              infinite measure loop. The Auto column hands the inner grid its own desired
              width — cells still line up through the shared values — and the trailing star
-             keeps the 1px cell arithmetic shared with the header grids. -->
+             keeps the 1px cell arithmetic shared with the header grids. The pivot line is
+             below the grid, so neither its width nor its height moves the button. -->
         <DataTemplate x:Key="OptionalAxisRow" x:DataType="vm:MachineAxisRowViewModel">
-            <Grid Margin="0,1,0,1" ColumnDefinitions="Auto,Auto,*">
-                <ContentControl Grid.Column="0" Content="{Binding}"
-                                ContentTemplate="{StaticResource AxisFields}" />
-                <Button Grid.Column="1" Content="{Binding RemoveText}" Command="{Binding RemoveCommand}"
-                        VerticalAlignment="Center" VerticalContentAlignment="Center"
-                        Margin="8,0,0,0" Height="24" MinHeight="24" FontSize="11"
-                        CornerRadius="0" Padding="8,0" />
-            </Grid>
+            <StackPanel Margin="0,1,0,1">
+                <Grid ColumnDefinitions="Auto,Auto,*">
+                    <ContentControl Grid.Column="0" Content="{Binding}"
+                                    ContentTemplate="{StaticResource AxisFields}" />
+                    <Button Grid.Column="1" Name="AxisDeleteButton"
+                            Content="{Binding RemoveText}" Command="{Binding RemoveCommand}"
+                            VerticalAlignment="Top" VerticalContentAlignment="Center"
+                            Margin="8,0,0,0" Height="24" MinHeight="24" FontSize="11"
+                            CornerRadius="0" Padding="8,0" />
+                </Grid>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource AxisPivotFields}" />
+            </StackPanel>
         </DataTemplate>
     </UserControl.Resources>
 

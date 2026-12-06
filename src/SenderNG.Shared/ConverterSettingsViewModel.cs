@@ -106,6 +106,11 @@ public class ConverterSettingsViewModel : ViewModelBase, IDisposable
     public string PlungeRateLabel => L("module.converters.plungeRate", "Plunge");
     public string ScaleYLabel => L("module.converters.scaleY", "Scale Y");
 
+    // Unit suffixes shown after the inputs. Dimensionless fields (Scale X/Y) have none.
+    public string MmUnit => L("common.mm", "mm");
+    public string MmPerMinUnit => L("common.mmMin", "mm/min");
+    public string RpmUnit => L("common.rpm", "rpm");
+
     private bool _disposed;
 
     public void Dispose()

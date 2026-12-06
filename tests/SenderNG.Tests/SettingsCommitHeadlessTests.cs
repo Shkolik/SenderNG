@@ -233,6 +233,54 @@ public class SettingsCommitHeadlessTests
     }
 
     [AvaloniaFact]
+    public async Task Converter_settings_render_a_unit_after_each_dimensioned_input()
+    {
+        // The App Settings leaf used to show bare numbers: "Z home 25" said nothing about
+        // what 25 was. Every length/rate field now carries its unit after the box, while the
+        // dimensionless scale factors stay bare.
+        var settings = MakeSettings();
+        var services = new ServiceCollection()
+            .AddSingleton(settings)
+            .AddSingleton(HeadlessTestCatalog.Locale)
+            .BuildServiceProvider();
+        var vm = new ConverterSettingsViewModel(services, "test-module", "Test");
+        var view = new ConverterSettingsView { DataContext = vm };
+        var window = new Window { Content = view };
+        window.Show();
+        await Pump();
+
+        var texts = window.GetVisualDescendants().OfType<TextBlock>()
+            .Select(t => t.Text ?? string.Empty).ToList();
+
+        // Four Z heights plus the tool diameter are lengths…
+        Assert.Equal(5, texts.Count(t => t == "mm"));
+        // …the spindle speed is an rpm…
+        Assert.Single(texts, t => t == "rpm");
+        // …and feed and plunge are rates.
+        Assert.Equal(2, texts.Count(t => t == "mm/min"));
+    }
+
+    [AvaloniaFact]
+    public async Task Jog_settings_inputs_use_the_shared_field_typography()
+    {
+        // The six step/speed boxes were the only 10px inputs in App Settings, visibly
+        // smaller than the 11px fields everywhere else; they must match the card.
+        var settings = MakeSettings();
+        var vm = new JogViewModel(
+            new DemoGrblService(new MachineProfile(), localization: HeadlessTestCatalog.Locale),
+            settings);
+        var view = new JogSettingsView { DataContext = vm };
+        var window = new Window { Content = view };
+        window.Show();
+        await Pump();
+
+        var boxes = window.GetVisualDescendants().OfType<TextBox>().ToList();
+        Assert.Equal(6, boxes.Count);
+        Assert.All(boxes, b => Assert.Equal(11d, b.FontSize));
+        Assert.All(boxes, b => Assert.Equal(24d, b.Height));
+    }
+
+    [AvaloniaFact]
     public async Task Closing_flushes_a_focused_boxes_pending_text_into_the_source()
     {
         var settings = MakeSettings();

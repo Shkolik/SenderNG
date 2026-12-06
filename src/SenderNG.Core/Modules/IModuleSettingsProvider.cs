@@ -72,11 +72,19 @@ public interface IModuleSettingsProvider
     void AttachServices(IServiceProvider services) { }
 }
 
-public sealed class ModuleSettingField(string label, Func<double> get, Action<double> set, string? key = null)
+public sealed class ModuleSettingField(string label, Func<double> get, Action<double> set, string? key = null,
+    string? unitKey = null, string? unit = null)
 {
     public string Label { get; } = label;
     /// <summary>Optional localization key resolved through LocalizationService (fallback = <see cref="Label"/>).</summary>
     public string? Key { get; } = key;
+    /// <summary>Optional localization key for the unit shown after the input (e.g.
+    /// <c>common.mm</c>), resolved through LocalizationService with <see cref="Unit"/> as
+    /// the fallback. A field with no unit is dimensionless (a count, a scale factor).</summary>
+    public string? UnitKey { get; } = unitKey;
+    /// <summary>The unit's English text ("mm", "steps/mm"), used when the active locale
+    /// has no entry for <see cref="UnitKey"/>.</summary>
+    public string? Unit { get; } = unit;
     public Func<double> Get { get; } = get;
     public Action<double> Set { get; } = set;
 }

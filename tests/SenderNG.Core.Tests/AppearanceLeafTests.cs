@@ -107,11 +107,35 @@ public class AppearanceLeafTests
     public void Relocalize_updates_theme_labels()
     {
         var leaf = new AppearanceSettingsLeaf(() => "en", new[] { "en" }, _ => { },
-            () => ThemePreference.System, _ => { }, key => key, "Appearance", "desc");
+            () => ThemePreference.System, _ => { }, (key, _) => key, "Appearance", "desc");
 
-        leaf.RelocalizeTheme("Thema", key => "X-" + key);
+        leaf.RelocalizeTheme("Thema", (key, _) => "X-" + key);
 
         Assert.Equal("Thema", leaf.ThemeLabel);
         Assert.All(leaf.ThemeOptions, o => Assert.StartsWith("X-", o.Label));
+    }
+
+    /// <summary>
+    /// A catalog that predates the theme captions (an older install ships its own
+    /// <c>Locale/en.json</c>) must not leak the raw lookup key into the dropdown: every
+    /// theme option falls back to its English name, and so does the section caption.
+    /// </summary>
+    [Fact]
+    public void Missing_theme_captions_fall_back_to_english_not_to_the_key()
+    {
+        var leaf = new AppearanceSettingsLeaf(() => "en", new[] { "en" }, _ => { },
+            () => ThemePreference.System, _ => { }, (_, fallback) => fallback,
+            "Appearance", "desc");
+
+        Assert.Equal(
+            new[] { "System", "Light", "Dark" },
+            leaf.ThemeOptions.Select(o => o.Label).ToArray());
+        Assert.DoesNotContain(leaf.ThemeOptions, o => o.Label.StartsWith("appSettings."));
+        Assert.Equal("Theme", leaf.ThemeLabel);
+
+        leaf.RelocalizeTheme("Theme", (_, fallback) => fallback);
+        Assert.Equal(
+            new[] { "System", "Light", "Dark" },
+            leaf.ThemeOptions.Select(o => o.Label).ToArray());
     }
 }

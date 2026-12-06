@@ -283,6 +283,7 @@
     "common.copied": "Скопировано",
     "common.mm": "мм",
     "common.mmMin": "мм/мин",
+    "common.rpm": "об/мин",
     "common.stepsPerMm": "шагов/мм",
     "module.goto.referencePoints": "Опорные точки",
     "module.goto.home": "G28 · Домой",

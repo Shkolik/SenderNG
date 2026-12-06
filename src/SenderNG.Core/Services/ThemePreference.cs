@@ -53,4 +53,18 @@ public static class ThemePreference
             Dark => Dark,
             _ => System,
         };
+
+    /// <summary>
+    /// English caption for a theme code. The settings leaf passes it to the locator as
+    /// the fallback, so a catalog that predates a theme key (an older install, a locale
+    /// that has not caught up) still shows "Light", never the raw <c>appSettings.theme.*</c>
+    /// key. Unknown codes normalize, exactly like the selection itself.
+    /// </summary>
+    public static string DisplayName(string? code) =>
+        Normalize(code) switch
+        {
+            Light => "Light",
+            Dark => "Dark",
+            _ => "System",
+        };
 }

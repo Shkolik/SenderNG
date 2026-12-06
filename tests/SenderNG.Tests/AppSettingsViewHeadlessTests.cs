@@ -304,6 +304,56 @@ public class AppSettingsViewHeadlessTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task Generic_module_field_renders_its_unit_after_the_input()
+    {
+        // App Settings > Stepper calibration used to read "Distance 10" with no unit. The
+        // field declaration carries one now, and the card renders it right after the box —
+        // while the dimensionless count beside it stays bare.
+        var prev = LocalizationService.Current;
+        try
+        {
+            LocalizationService.Current = Loc;
+            var settings = MakeSettings();
+            var vm = new AppSettingsViewModel(settings, new SenderNG.Core.Modules.IModule[]
+            {
+                new StubFieldModule("work-parameters", 50),
+            }, Loc);
+            vm.SelectedNode = vm.ModuleLeaves.Single(e => e.Id == "work-parameters");
+
+            var view = new AppSettingsView { DataContext = vm };
+            var window = new Window { Width = 920, Height = 560, Content = view };
+            window.Show();
+            for (var i = 0; i < 4; i++)
+                await Pump();
+
+            var box = window.GetVisualDescendants().OfType<TextBox>()
+                .Single(t => (t.DataContext as NumericSettingEntry)?.Label == "Distance");
+            var unit = window.GetVisualDescendants().OfType<TextBlock>()
+                .Single(t => t.Text == "mm");
+
+            // The unit sits on the input's own line, immediately to its right.
+            var boxTop = box.TranslatePoint(new Point(0, 0), window)!.Value.Y;
+            var unitTop = unit.TranslatePoint(new Point(0, 0), window)!.Value.Y;
+            var boxRight = box.TranslatePoint(new Point(box.Bounds.Width, 0), window)!.Value.X;
+            var unitLeft = unit.TranslatePoint(new Point(0, 0), window)!.Value.X;
+            Assert.True(Math.Abs(boxTop - unitTop) < 8, "the unit is not on the input's line");
+            Assert.InRange(unitLeft - boxRight, 0, 24);
+
+            // The dimensionless field shows no suffix at all.
+            var tools = window.GetVisualDescendants().OfType<TextBox>()
+                .Single(t => (t.DataContext as NumericSettingEntry)?.Label == "Visible tools");
+            Assert.False(((NumericSettingEntry)tools.DataContext!).HasUnit);
+            Assert.Single(window.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "mm");
+
+            window.Close();
+        }
+        finally
+        {
+            LocalizationService.Current = prev;
+        }
+    }
+
     /// <summary>Run queued dispatcher jobs (loc:Loc re-emissions land there) and yield
     /// so the headless SynchronizationContext runs a pending layout/render.</summary>
     private static async Task Pump()
@@ -1130,7 +1180,11 @@ public class AppSettingsViewHeadlessTests
         public SettingsScope Scope => SettingsScope.Profile;
         public IEnumerable<ModuleSettingField> GetSettingFields()
         {
+            // One count (dimensionless) and one length with a unit: the card must show the
+            // unit after the second input and nothing after the first.
             yield return new ModuleSettingField("Visible tools", () => 1, _ => { });
+            yield return new ModuleSettingField("Distance", () => 10, _ => { },
+                key: "module.stepper-calibration.distance", unitKey: "common.mm", unit: "mm");
         }
         public IEnumerable<ModuleSettingBool> GetBoolSettingFields() => [];
         public object? CreateSettingsView() => null;

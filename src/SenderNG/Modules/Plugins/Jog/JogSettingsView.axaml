@@ -51,8 +51,11 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         </Style>
         <Style Selector="TextBox.stepValue">
             <Setter Property="Width" Value="64" />
-            <Setter Property="Height" Value="22" />
-            <Setter Property="FontSize" Value="10" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="MinHeight" Value="24" />
+            <!-- The same input typography the other settings panes use (11, 24 tall):
+                 the step boxes were the only 10px fields in App Settings. -->
+            <Setter Property="FontSize" Value="11" />
             <Setter Property="CornerRadius" Value="0" />
             <Setter Property="BorderBrush" Value="{DynamicResource Sender.Border.Input}" />
             <Setter Property="BorderThickness" Value="1" />
@@ -78,6 +81,6 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                 <TextBox Classes="stepValue num" Text="{Binding Config.Speed3, Converter={x:Static conv:Converters.NumericText}, UpdateSourceTrigger=LostFocus}" PlaceholderText="{loc:Loc module.jog.speed3}" />
             </StackPanel>
         </StackPanel>
-        <CheckBox Content="{loc:Loc module.jog.diagonal}" IsChecked="{Binding Config.Diagonals}" FontSize="10" Margin="0,6,0,0" />
+        <CheckBox Content="{loc:Loc module.jog.diagonal}" IsChecked="{Binding Config.Diagonals}" FontSize="11" Margin="0,6,0,0" />
     </StackPanel>
 </UserControl>

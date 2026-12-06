@@ -85,7 +85,7 @@ public class StepperCalibrationModule : IModule, IModuleSettingsProvider, ILocal
     public IEnumerable<ModuleSettingField> GetSettingFields()
     {
         yield return new ModuleSettingField(
-            "Distance (mm)",
+            "Distance",
             () => _settingsService is null
                 ? 100d
                 : StepperCalibrationSettingsStore.Load(_settingsService.Load()).Distance,
@@ -105,7 +105,9 @@ public class StepperCalibrationModule : IModule, IModuleSettingsProvider, ILocal
                     // Best-effort persistence; the field value still applies for the session.
                 }
             },
-            key: "module.stepper-calibration.distance");
+            key: "module.stepper-calibration.distance",
+            unitKey: "common.mm",
+            unit: "mm");
     }
 
     public void AttachServices(IServiceProvider services) =>

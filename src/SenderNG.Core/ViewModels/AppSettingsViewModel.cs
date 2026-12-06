@@ -138,7 +138,7 @@ public sealed class AppearanceSettingsLeaf : AppSettingsLeaf
 
     public AppearanceSettingsLeaf(Func<string> getCurrentLocale, IReadOnlyList<string> availableLocales,
         Action<string> setLocale, Func<string> getTheme, Action<string> setTheme,
-        Func<string, string> themeLabel, string name, string description)
+        Func<string, string, string> themeLabel, string name, string description)
         : base("appearance", name, description)
     {
         _getCurrentLocale = getCurrentLocale;
@@ -146,10 +146,13 @@ public sealed class AppearanceSettingsLeaf : AppSettingsLeaf
         _getTheme = getTheme;
         _setTheme = setTheme;
         AvailableLocales = availableLocales;
+        // The resolver is handed an English caption for every key, not the key itself:
+        // a catalog from before a theme existed (or one missing the entry) then renders
+        // "System", never "appSettings.theme.system" in the dropdown.
         ThemeOptions = ThemePreference.AvailableThemes
-            .Select(code => new ThemeOption(code, themeLabel($"appSettings.theme.{code}")))
+            .Select(code => new ThemeOption(code, ThemeCaption(themeLabel, code)))
             .ToList();
-        ThemeLabel = themeLabel("appSettings.theme.label");
+        ThemeLabel = themeLabel("appSettings.theme.label", "Theme");
     }
 
     public IReadOnlyList<string> AvailableLocales { get; }
@@ -202,12 +205,15 @@ public sealed class AppearanceSettingsLeaf : AppSettingsLeaf
     }
 
     /// <summary>Re-name the theme captions in the current locale.</summary>
-    internal void RelocalizeTheme(string label, Func<string, string> optionLabel)
+    internal void RelocalizeTheme(string label, Func<string, string, string> optionLabel)
     {
         ThemeLabel = label;
         foreach (var option in ThemeOptions)
-            option.Label = optionLabel($"appSettings.theme.{option.Code}");
+            option.Label = ThemeCaption(optionLabel, option.Code);
     }
+
+    private static string ThemeCaption(Func<string, string, string> resolve, string code) =>
+        resolve($"appSettings.theme.{code}", ThemePreference.DisplayName(code));
 }
 
 /// <summary>One theme choice with a relocalizable label (ComboBox item).</summary>
@@ -242,16 +248,20 @@ public sealed class NumericSettingEntry : ViewModelBase
     private readonly Func<double> _get;
     private readonly Action<double> _set;
     private double _value;
+    private string _unit;
 
     public NumericSettingEntry(string label, Func<double> get, Action<double> set)
         : this(label, null, get, set) { }
 
-    public NumericSettingEntry(string label, string? key, Func<double> get, Action<double> set)
+    public NumericSettingEntry(string label, string? key, Func<double> get, Action<double> set,
+        string? unitKey = null, string unit = "")
     {
         ArgumentNullException.ThrowIfNull(get);
         ArgumentNullException.ThrowIfNull(set);
         _label = label;
+        _unit = unit;
         Key = key;
+        UnitKey = unitKey;
         _get = get;
         _set = set;
         _value = get();
@@ -261,6 +271,9 @@ public sealed class NumericSettingEntry : ViewModelBase
 
     /// <summary>Optional localization key; re-resolved on Relocalize().</summary>
     public string? Key { get; }
+
+    /// <summary>Optional localization key for the unit suffix; re-resolved on Relocalize().</summary>
+    public string? UnitKey { get; }
 
     public string Label
     {
@@ -273,6 +286,23 @@ public sealed class NumericSettingEntry : ViewModelBase
             OnPropertyChanged(nameof(Label));
         }
     }
+
+    /// <summary>The unit shown after the input ("mm", "steps/mm"). Empty = dimensionless:
+    /// a count or a scale factor, which must not wear a unit it does not have.</summary>
+    public string Unit
+    {
+        get => _unit;
+        internal set
+        {
+            if (string.Equals(_unit, value, StringComparison.Ordinal))
+                return;
+            _unit = value;
+            OnPropertyChanged(nameof(Unit));
+            OnPropertyChanged(nameof(HasUnit));
+        }
+    }
+
+    public bool HasUnit => !string.IsNullOrWhiteSpace(_unit);
 
     public double Value
     {
@@ -408,6 +438,8 @@ public sealed class ModuleSettingsLeaf : AppSettingsLeaf
         {
             if (!string.IsNullOrWhiteSpace(f.Key))
                 f.Label = _resolveSettingKey(f.Key, f.Label);
+            if (!string.IsNullOrWhiteSpace(f.UnitKey))
+                f.Unit = _resolveSettingKey(f.UnitKey!, f.Unit);
             f.Refresh();
         }
         foreach (var f in BoolFields)
@@ -1974,7 +2006,8 @@ public class AppSettingsViewModel : ViewModelBase, IClosableDialog, IDisposable
                 {
                     fields = provider.GetSettingFields()
                         .Select(f => new NumericSettingEntry(
-                            ResolveSettingKey(f.Key, f.Label), f.Key, f.Get, f.Set))
+                            ResolveSettingKey(f.Key, f.Label), f.Key, f.Get, f.Set,
+                            f.UnitKey, ResolveSettingKey(f.UnitKey, f.Unit ?? string.Empty)))
                         .ToList();
                     boolFields = provider.GetBoolSettingFields()
                         .Select(f => new BoolSettingEntry(
@@ -2030,7 +2063,7 @@ public class AppSettingsViewModel : ViewModelBase, IClosableDialog, IDisposable
             SetLocale,
             () => ThemePreference.Normalize(_global.Theme),
             SetTheme,
-            key => Resolve(key, key),
+            Resolve,
             LeafName("appearance", "Appearance"),
             LeafDescription("appearance", "Interface language and theme. Applied immediately."));
         _globalLeaves.Add(appearanceLeaf);
@@ -2158,7 +2191,7 @@ public class AppSettingsViewModel : ViewModelBase, IClosableDialog, IDisposable
             LeafDescription("appearance", "Interface language and theme. Applied immediately."));
         appearance?.RelocalizeTheme(
             Resolve("appSettings.theme.label", "Theme"),
-            code => Resolve($"appSettings.theme.{code}", code));
+            Resolve);
 
         foreach (var leaf in ModuleLeaves)
         {

@@ -141,6 +141,11 @@ public class ConverterParametersViewModel : ViewModelBase, IClosableDialog
     public string FeedRateLabel => L("module.converters.feedRate", "Feed");
     public string PlungeRateLabel => L("module.converters.plungeRate", "Plunge");
     public string ScaleYLabel => L("module.converters.scaleY", "Scale Y");
+
+    // Unit suffixes shown after the inputs. Dimensionless fields (Scale X/Y) have none.
+    public string MmUnit => L("common.mm", "mm");
+    public string MmPerMinUnit => L("common.mmMin", "mm/min");
+    public string RpmUnit => L("common.rpm", "rpm");
     public string CutModeLabel => L("module.converters.cutMode", "Spindle cut (uncheck for laser)");
     public string ToolChangeToPauseLabel => L("module.converters.toolChangePause",
         "Pause at tool change (M0 instead of M6 — runs on any grbl)");

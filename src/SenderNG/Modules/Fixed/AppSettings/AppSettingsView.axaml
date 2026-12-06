@@ -569,13 +569,24 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                                             </ItemsControl.ItemsPanel>
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate x:DataType="vm:NumericSettingEntry">
-                                                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,3,0,0">
-                                                        <TextBlock Text="{Binding Label}" FontSize="11"
+                                                    <!-- A shared row grid keeps every input on one x and puts
+                                                         each unit right after its box: label | value | mm. A
+                                                         field the module declares dimensionless shows no suffix
+                                                         at all (the third column collapses to zero). -->
+                                                    <Grid ColumnDefinitions="Auto,Auto,Auto" ColumnSpacing="6"
+                                                          Margin="0,3,0,0">
+                                                        <TextBlock Grid.Column="0" Text="{Binding Label}" FontSize="11"
                                                                    VerticalAlignment="Center" />
-                                                         <TextBox Classes="num" Text="{Binding Value, Converter={x:Static conv:Converters.NumericText}, UpdateSourceTrigger=LostFocus}" Width="110" Height="24" MinHeight="24"
+                                                        <TextBox Grid.Column="1" Classes="num"
+                                                                 Text="{Binding Value, Converter={x:Static conv:Converters.NumericText}, UpdateSourceTrigger=LostFocus}"
+                                                                 Width="110" Height="24" MinHeight="24"
                                                                  CornerRadius="0" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1"
                                                                  FontSize="11" VerticalContentAlignment="Center" Padding="4,0" />
-                                                    </StackPanel>
+                                                        <TextBlock Grid.Column="2" Text="{Binding Unit}" FontSize="10"
+                                                                   Foreground="{DynamicResource Sender.Text.Secondary}"
+                                                                   VerticalAlignment="Center"
+                                                                   IsVisible="{Binding HasUnit}" />
+                                                    </Grid>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>

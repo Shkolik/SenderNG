@@ -193,6 +193,7 @@
     "common.copied": "Copié",
     "common.mm": "mm",
     "common.mmMin": "mm/min",
+    "common.rpm": "tr/min",
     "common.stepsPerMm": "pas/mm",
     "module.goto.referencePoints": "Points de référence",
     "module.goto.home": "G28 · Origine",
