@@ -382,7 +382,14 @@ Explicitly deferred per `docs/ROADMAP.md`. Tick when deliberately started.
   catalog and parameters dialog ("Do not show again" → silent converts);
   app knows only the `IGCodeFileHandler` contract; `IViewFactory` hosts
   plugin dialogs.
-- [ ] **SD card view** (`SDCardView`).
+- [x] **SD card view** — **LANDED (2026-12-13)**, greenfield rather than a port
+  (`SenderNG.Modules.SdCard`): flyout listing of the controller's storage
+  (`$F`/`$F+`, both `$650` listing modes), free space (`$FI`), mount-on-demand,
+  download (`$F<=`), delete (`$FD=`), YModem upload over a raw byte channel, and
+  "download to run" (loads into the Program tab; the operator starts it, so the
+  sender keeps owning the cycle). Controller-started jobs are observed, not
+  fought: the cycle-bar indicator shows the file/progress and only hold, resume
+  and stop (reset) reach the machine.
 - [ ] **Camera** (`CNC Controls Camera`, AForge/V4L2) + Camera menu.
 - [ ] **THC monitor / PID log** (`THCMonitorControl`, `PIDLogView`).
 - [ ] **Trinamic view** (`TrinamicView`).

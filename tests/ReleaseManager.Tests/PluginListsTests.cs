@@ -45,7 +45,7 @@ public class PluginListsTests
     public void FirstParty_is_the_in_solution_plugins()
     {
         var ids = FirstPartyPlugins.All.Select(p => p.Id).OrderBy(x => x).ToArray();
-        Assert.Equal(["excellon", "heightmap-viewer", "hpgl", "plotter", "plotter-gl", "probing"], ids);
+        Assert.Equal(["excellon", "heightmap-viewer", "hpgl", "plotter", "plotter-gl", "probing", "sdcard"], ids);
     }
 
     [Fact]

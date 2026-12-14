@@ -18,6 +18,7 @@ it touches before finishing.
 | **RP2040** | **grblHAL** (grbl 1.1 HAL) | `$I` → `IsGrblHAL=true`, banner `Grbl 1.1h`/`grblHAL` | full tool table (`G10 L1` **works**, shows tools), `G54..G59.3` (`G59.x` supported), E-step limits, reference TLO (`$TLR`) | The only board where `G10 L1`/`G43 Hn` round-trips are real. 4 axes, 32 tool slots. |
 | **Mega 2560 (mega5x fork)** | **grbl 1.2i** | `$I` → `IsGrblHAL=false`, banner `Grbl 1.2i`, `[AXS:5:XYZAB]` | **5-axes** (XYZAB), reports tool slots in `[OPT:]` but **has NO working `G10 L1`** (`error:20`) — tool table stays hidden | Classic fork that reports `tools=` yet is **not** grblHAL; must be gated as non-HAL (no tool table, no G59.x). |
 | **Arduino Nano / legacy classic board** | **classic grbl 1.1** (1.1h) | `$I` → `IsGrblHAL=false`, banner `Grbl 1.1h` | classic behavior: **no G10 L1** (`error:20`), **no G59.x** (`error:29`), boot-to-Alarm with homing, DTR-at-open reset | The "legacy 1.1" board. Most limited; verifies the guards that hide features classic grbl can't do. |
+| **T41U5XBB (Teensy 4.1)** | **grblHAL** (iMXRT1062) | `$I` → `IsGrblHAL=true`; with SD firmware `[NEWOPT:…,SD]` (+ `,YM` when upload is enabled) | SD-card file module: `$FI`, `$F`/`$F+`, `$F<=`, `$FD=`, YModem upload, controller-driven job observation | Needs a Web Builder build with the SDCard option (`SDCARD_ENABLE=2` for upload). The card is fixed internal storage: no card-detect pin, `$FU` is unimplemented on this driver. |
 
 > The megama/legacy/RP2040 split maps to real firmware differences, not just labels. The two
 > non-HAL boards are the critical regression targets for **over-offering** features (G59.x rows,
@@ -30,6 +31,23 @@ it touches before finishing.
 - **classic grbl 1.1 / 1.2i forks:** **no** G59.x, **no** `G10 L1` tool table (hidden), probing
   falls back to `G43.1`. Over-offering G59.x produces `error:29`; offering a tool table produces
   `error:20`.
+
+### SD card bench (T41U5XBB + `SenderNG.Modules.SdCard`)
+
+Build with the SDCard option; uploads additionally need `SDCARD_ENABLE=2`. FAT32 card,
+ASCII names ≤40 chars, no `? ~ ! | :`. The module is hidden by default — enable it in App
+Settings → Modules. The first pass is the stop-semantics experiment the observer mode depends on:
+
+1. From the machine's own screen, start a file from the card, then connect the sender.
+   - The cycle-bar indicator must show the file and progress; MDI/jog/settings must be refused.
+   - Press **Stop**: it sends **reset** (0x18). Confirm the run cannot resume.
+   - Repeat, sending a controlled stop (0x19) manually: if the file keeps streaming after the
+     state returns to Idle, the reset choice is confirmed.
+2. `$I+` advertises `SD` (and `YM` for the upload build); `$FM` mounts; `$FI` reports size/free.
+3. `$650` bit 2 off and on: flat recursive listing vs folders with `..`.
+4. Big-file dump: console stays quiet, progress advances, Cancel aborts.
+5. Upload small (<1 KB), a 1024-byte multiple and a multi-MB file; cancel one mid-transfer
+   (a zero-byte file remains — the module's delete offer covers it).
 
 ## Port discovery
 

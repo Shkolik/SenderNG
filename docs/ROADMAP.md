@@ -18,8 +18,31 @@ and left only the delegate-based `IProgramTransformTarget` transform tap-point
 (`ApplyHeightMap`) in Core; the plugin ships its own Locale catalogs and
 `InternalsVisibleTo("SenderNG.Modules.Probing.Tests")`. The plugin boundary
 re-opened the **height-map 3D preview** gate; it is now **landed** (2026-10-12)
-— the `SenderNG.Modules.HeightMapViewer` plugin plus the JSON height-map format,
-see `docs/iosender-gaps.md`.
+  — the `SenderNG.Modules.HeightMapViewer` plugin plus the JSON height-map format,
+  see `docs/iosender-gaps.md`.
+
+## SD-card file module (external plugin) — DONE
+
+**Shipped (2026-12-13):** `src/SenderNG.Modules.SdCard` is a flyout plugin
+(hidden until enabled) over the controller's own storage: `$FI` availability and
+free space, mount-on-demand, `$F`/`$F+` listings in both `$650` modes, download
+(`$F<=`), delete (`$FD=`) and YModem upload. With the sender connected the
+sender owns the cycle, so there is **no run-from-storage**: "download to run"
+dumps the file through the normal program-load gate and the operator presses
+Start. A job started from the machine's screen (or by an `$F=` typed into MDI)
+is **observed**: grblHAL silently drops non-realtime host bytes while it
+streams, so the shell gates sends, shows the file/progress in a cycle-bar
+indicator, and only hold/resume/stop (reset) reach the controller.
+
+Core gaps this closed: `[NEWOPT:]` file-system tokens
+(`SD`/`FS`/`YM`/`FTP`), the `|SD:<pct>,<file>` status field, a poll-preserving
+multi-line exchange (with a quiet mode for bulk replies), a raw byte channel for
+YModem (serial, TCP and WebSocket), and `IProgramHost` so plugins load g-code
+through the app's parse/validate/limits gate.
+
+**Deferred:** bench verification on the T41U5XBB (`SDCARD_ENABLE=2` firmware) —
+see `docs/plans/2026-12-13-sdcard-module.md` for the T1 stop-semantics test and
+the upload/abort checklist. FTP transfer and directory creation are out of scope.
 
 ## Controller capability detection (grbl handshake) — DONE
 

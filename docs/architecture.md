@@ -55,7 +55,7 @@ tests/ReleaseManager.Tests xUnit release-tooling suite
 | **Kept (ported)** | GCodeParser, NGCExpr, GCodeEmulator, Machine, caps parsing, foam patches, Macro editor (foamcut), Probing, Steppers calibration wizard (landed 2026-09-19), DRO/Jog/Coolant/Offsets concepts |
 | **Slimmed** | Grbl.cs (3438 → 206 L, caps only + stubs), GrblViewModel (1434 L → `MachineState`) |
 | **Stripped** | WPF everywhere; custom streams (Serial/raw TCP/WebSocket/YModem/Eltima) → `System.IO.Ports`; `Properties.Settings`/`App.config` → portable settings; localization (9 locales → JSON catalogs en/ru/fr/es/de with per-plugin overrides — see `docs/localization.md`) |
-| **Deferred (lowest priority)** | camera (AForge/V4L2), Lathe, DragKnife, SD card view, MPG, PID log, THC monitor, Trinamic view, Tool view |
+| **Deferred (lowest priority)** | camera (AForge/V4L2), Lathe, DragKnife, MPG, PID log, THC monitor, Trinamic view, Tool view |
 | **Added** | Demo/offline mode, DI plugin system + assembly scan, 4-panel layout with per-module visibility, cutting realtime overrides panel (0x90–0x9E), live status parsing (WPos/FS:/Ov:), MDI history, program limits, state indicator, JSON height-map format + 3D height-map viewer plugin, xUnit test suite (upstream had none) |
 
 > **Caveat:** the "stripped" rows reflect SenderNG's scope decisions and the foamcut snapshot. Any feature present in newer upstream `master` but absent in foamcut is likely just newer upstream work, not something SenderNG removed.

@@ -925,8 +925,16 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             }
             catch (OperationCanceledException)
             {
+                // The caller gave up before the handover completed. The reader was
+                // already cancelled, so restore it — otherwise the session would be
+                // left with nobody draining the port.
                 Interlocked.Exchange(ref _byteChannelActive, 0);
                 _pollerSuspended = false;
+                readLoop?.Dispose();
+                if (ReferenceEquals(_readLoopCts, readLoop))
+                    _readLoopCts = null;
+                if (_cts is { } restarted && IsConnected && !restarted.IsCancellationRequested)
+                    StartConsumer(restarted);
                 throw;
             }
         }
