@@ -493,6 +493,11 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         if (_pollerSuspended || !IsConnected || session?.IsCancellationRequested == true)
             return;
 
+        // A cancelled bulk reply is drained by its abandoned waiter; if the
+        // terminal line never comes (reset/alarm flush) drop it so later commands
+        // are not blocked behind it and the console echo is restored.
+        DrainOverdueWaiter();
+
         // Idle back-off: keep the fast rate while anything may be in motion or
         // about to happen — non-Idle states, a send in the last linger window,
         // or a controller that hasn't reported for StatusFreshWindow (assume the
@@ -649,6 +654,11 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         {
             while (true)
             {
+                // Task.WhenAny below never observes the delay's cancellation, so the
+                // caller's token has to be checked explicitly or a cancel would only
+                // surface when the reply (or the timeout) arrives.
+                ct.ThrowIfCancellationRequested();
+
                 if (waiter.Task.IsCompleted)
                 {
                     await waiter.Task; // propagate faults, if any
@@ -714,13 +724,21 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             // waiter like the timeout path does, so a reply that may never arrive
             // (grbl flushes its buffer into Alarm) can't poison the FIFO and starve
             // later commands (e.g. $X after an aborted run).
-            lock (_gate)
-            {
-                if (_waiters.TryPeek(out var head) && ReferenceEquals(head, waiter))
-                    _waiters.Dequeue();
-                else
-                    waiter.TryComplete();
-            }
+            //
+            // But a cancelled BULK reply (file dump, listing) keeps streaming: keep
+            // the waiter at the head, marked abandoned, so the tail and its terminal
+            // line are consumed here instead of being misread by the next command.
+            // The poller force-drops it if the terminal line never arrives.
+            if (IsConnected && !waiter.Task.IsCompleted)
+                waiter.Abandon(DateTime.UtcNow.Add(_commandTimeout));
+            else
+                lock (_gate)
+                {
+                    if (_waiters.TryPeek(out var head) && ReferenceEquals(head, waiter))
+                        _waiters.Dequeue();
+                    else
+                        waiter.TryComplete();
+                }
             throw;
         }
     }
@@ -810,7 +828,8 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
 
         var lines = new List<string>();
         string terminal = string.Empty;
-        var waiter = new ReplyWaiter
+        ReplyWaiter? waiter = null;
+        waiter = new ReplyWaiter
         {
             // Collect until the predicate names the terminal line; that line is the
             // controller's verdict and is returned separately.
@@ -821,14 +840,23 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
                     terminal = line;
                     return true;
                 }
-                lines.Add(line);
+                // An abandoned waiter keeps consuming the reply after a cancel so
+                // the next command cannot misread its tail; those lines are dropped.
+                if (waiter?.Abandoned != true)
+                    lines.Add(line);
                 return false;
             },
         };
-
-        lock (_gate) _waiters.Enqueue(waiter);
+        // A cancelled bulk transfer keeps the controller busy: wait for its tail to
+        // drain before writing, so the command is not fed into a controller that is
+        // still pushing a dump out of its buffer.
+        await WaitWhileDrainingAsync(cancellationToken);
         if (quiet)
+        {
+            waiter.HoldQuiet();
             Interlocked.Increment(ref _quietExchanges);
+        }
+        lock (_gate) _waiters.Enqueue(waiter);
         try
         {
             try
@@ -857,7 +885,10 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         }
         finally
         {
-            if (quiet)
+            // An abandoned waiter keeps its quiet hold until the drain completes
+            // (reader, or the poller's deadline) — otherwise the rest of a
+            // cancelled dump would flood the console.
+            if (!waiter.Abandoned && waiter.TryReleaseQuiet())
                 Interlocked.Decrement(ref _quietExchanges);
         }
     }
@@ -874,6 +905,56 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         if (_subject.Value.SdStreamFile is not null)
             throw new InvalidOperationException(
                 "The controller is running its own file job; only hold, resume and stop are available.");
+    }
+
+    /// <summary>The FIFO head when it is an abandoned reply still being drained.</summary>
+    private ReplyWaiter? DrainingHead()
+    {
+        ReplyWaiter? draining = null;
+        lock (_gate)
+        {
+            if (_waiters.TryPeek(out var head) && head is ReplyWaiter { Abandoned: true } waiter)
+                draining = waiter;
+        }
+        return draining;
+    }
+
+    /// <summary>
+    /// Blocks a new command while the controller is still finishing a cancelled
+    /// bulk reply (a dump can be megabytes), so its bytes are not fed into a busy
+    /// controller. Bounded by the abandoned waiter's drain deadline.
+    /// </summary>
+    private async Task WaitWhileDrainingAsync(CancellationToken ct)
+    {
+        while (true)
+        {
+            var draining = DrainingHead();
+            if (draining is null)
+                return;
+            if (DateTime.UtcNow >= draining.DrainDeadline)
+            {
+                DrainOverdueWaiter();
+                continue;
+            }
+            await Task.Delay(50, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Force-drops an abandoned head waiter whose drain deadline passed.</summary>
+    private void DrainOverdueWaiter()
+    {
+        var draining = DrainingHead();
+        if (draining is null || DateTime.UtcNow < draining.DrainDeadline)
+            return;
+
+        lock (_gate)
+        {
+            if (_waiters.TryPeek(out var head) && ReferenceEquals(head, draining))
+                _waiters.Dequeue();
+        }
+        draining.TryComplete();
+        if (draining.TryReleaseQuiet())
+            Interlocked.Decrement(ref _quietExchanges);
     }
 
     private void ThrowIfByteChannelActive()
@@ -1015,6 +1096,7 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             // command ("error:nn") is surfaced instead of silently succeeding.
             OnLine = line => { reply = line; return true; },
         };
+        await WaitWhileDrainingAsync(cancellationToken);
         lock (_gate) _waiters.Enqueue(waiter);
         await _transport.WriteLineAsync(line);
         await AwaitWaiterAsync(waiter, _commandTimeout, cancellationToken);
@@ -1464,6 +1546,10 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             {
                 head.TryComplete();
                 lock (_gate) _waiters.Dequeue();
+                // An abandoned quiet waiter only releases the console echo once its
+                // terminal line has been consumed (the drain is over).
+                if (head is ReplyWaiter { Abandoned: true } drained && drained.TryReleaseQuiet())
+                    Interlocked.Decrement(ref _quietExchanges);
             }
         }
     }
@@ -1556,6 +1642,8 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
                     _waiters.Dequeue().TrySetException(
                         new InvalidOperationException("Controller disconnected."));
             }
+            // A drained quiet exchange must not leave the console muted forever.
+            Interlocked.Exchange(ref _quietExchanges, 0);
 
             _cts?.Cancel();
             _cts?.Dispose();
@@ -1609,6 +1697,32 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         public Func<string, bool>? OnLine { get; init; }
 
         public Task Task => _tcs.Task;
+
+        /// <summary>
+        /// Set when the caller gave up but the controller may still be producing
+        /// the reply (a cancelled bulk dump keeps streaming). The waiter stays at
+        /// the head of the FIFO, discarding lines, until the terminal line arrives
+        /// or <see cref="DrainDeadline"/> passes.
+        /// </summary>
+        public bool Abandoned => _abandoned;
+
+        /// <summary>When an abandoned waiter is force-dropped if no reply arrives.</summary>
+        public DateTime DrainDeadline { get; private set; }
+
+        /// <summary>Held for a quiet exchange until the reply — or drain — completes.</summary>
+        private int _quietHeld;
+        private volatile bool _abandoned;
+
+        public void HoldQuiet() => Interlocked.Exchange(ref _quietHeld, 1);
+
+        /// <summary>Releases the quiet hold once; true when this call released it.</summary>
+        public bool TryReleaseQuiet() => Interlocked.Exchange(ref _quietHeld, 0) == 1;
+
+        public void Abandon(DateTime drainDeadline)
+        {
+            DrainDeadline = drainDeadline;
+            _abandoned = true;
+        }
 
         public bool HandleLine(string line) => OnLine?.Invoke(line) ?? true;
 

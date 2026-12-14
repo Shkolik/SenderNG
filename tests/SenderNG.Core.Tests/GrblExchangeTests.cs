@@ -47,6 +47,41 @@ namespace SenderNG.Core.Tests;
 public class GrblExchangeTests
 {
     [Fact]
+    public async Task A_cancelled_bulk_exchange_drains_quietly_and_keeps_the_fifo_aligned()
+    {
+        var transport = new FakeGrblTransport { AutoReply = false };
+        using var svc = new RealGrblService(transport) { PollIntervalMs = 50 };
+        await svc.ConnectAsync("fake");
+
+        var received = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using var subscription = svc.ReceivedLines.Subscribe(received.Enqueue);
+
+        using var cts = new CancellationTokenSource();
+        var dump = svc.ExchangeAsync("$F<=/big.nc",
+            line => line is "ok" or "error", TimeSpan.FromSeconds(30), cts.Token, quiet: true);
+        await WaitUntil(() => transport.Sent.Contains("$F<=/big.nc"));
+
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => dump);
+
+        // The controller keeps streaming: the tail and its terminal line arrive after
+        // the caller gave up.
+        transport.Enqueue("G1 X1");
+        transport.Enqueue("G1 X2");
+        transport.Enqueue("ok");
+
+        // The next command must wait for that drain, then see only its own reply.
+        var fi = svc.ExchangeAsync("$FI", line => line is "ok" or "error", TimeSpan.FromSeconds(5));
+        await WaitUntil(() => transport.Sent.Contains("$FI"));
+        transport.Enqueue("[FS:FatFs@/ size 1 MB, free 1 MB]");
+        transport.Enqueue("ok");
+
+        var reply = await fi;
+        Assert.Equal(["[FS:FatFs@/ size 1 MB, free 1 MB]"], reply.Lines);
+        Assert.DoesNotContain(received, line => line.StartsWith("G1 X"));
+    }
+
+    [Fact]
     public async Task Collects_every_reply_line_until_the_terminal_ok()
     {
         var transport = new FakeGrblTransport { AutoReply = false };
