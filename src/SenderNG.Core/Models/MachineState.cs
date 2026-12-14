@@ -109,6 +109,20 @@ public class MachineState
     // highlight off the sender instead and treats Ln: as informational for now.
     public int LineNumber { get; set; }
 
+    // Controller-driven file streaming (grblHAL SD plugin): the file name and the
+    // percent the controller reports from its own status stream while a program is
+    // read from the controller's storage. A non-null file means the sender is an
+    // OBSERVER — it did not start this job and cannot send normal commands (the
+    // firmware silently drops them); only realtime bytes reach the machine.
+    // A full status report (0x87) omits the SD: field mid-job, so consumers keep
+    // the last value until a report without SD: arrives while the machine is not
+    // in Run/Hold (see StatusReportParser).
+    public string? SdStreamFile { get; set; }
+
+    /// <summary>Streaming progress reported by the controller (0-100), or null
+    /// when it has not reported one yet.</summary>
+    public double? SdStreamProgress { get; set; }
+
     public MachineState()
     {
         MachinePositions = new double[Positions.Length];

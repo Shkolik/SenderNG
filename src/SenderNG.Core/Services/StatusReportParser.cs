@@ -172,6 +172,7 @@ public static class StatusReportParser
         // WPos); whichever is missing is derived from WCO after the field loop.
         var sawWPos = false;
         var sawMPos = false;
+        var sawSdStream = false;
 
         foreach (var field in fields.AsSpan(1))
         {
@@ -235,6 +236,23 @@ public static class StatusReportParser
                 if (wcs.Length > 0)
                     state.ActiveCoordinateSystem = wcs;
             }
+            else if (field.StartsWith("SD:", StringComparison.Ordinal))
+            {
+                // grblHAL SD plugin: |SD:<pct>,<file> while the controller
+                // streams a file from its own storage; |SD:Pending for a rewound
+                // file; |SD:0..3 for the mount state on a full report.
+                sawSdStream |= ApplySdField(field.AsSpan(3), state);
+            }
+        }
+
+        // A controller-driven job ends with no dedicated event: the plugin simply
+        // stops appending SD: to its reports. A full (0x87) report omits the field
+        // even mid-job, so keep the last value through Run/Hold and clear it only
+        // when a report without SD: arrives in any other state.
+        if (!sawSdStream && !IsControllerJobState(state.Status))
+        {
+            state.SdStreamFile = null;
+            state.SdStreamProgress = null;
         }
 
         // grbl and grblHAL report exactly ONE position field per status report and
@@ -257,6 +275,34 @@ public static class StatusReportParser
             DeriveFrom(state.MachinePositions, state.Positions, state.WorkOffsets, subtractOffsets: false);
         }
 
+        return true;
+    }
+
+    /// <summary>
+    /// True when the reported state can belong to a controller-driven file job
+    /// (the SD plugin streams in Run and keeps the file across a feed hold).
+    /// </summary>
+    private static bool IsControllerJobState(string status) =>
+        status.StartsWith("Run", StringComparison.OrdinalIgnoreCase) ||
+        status.StartsWith("Hold", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Parse the grblHAL SD plugin's <c>SD:</c> field. Returns true when the field
+    /// identified a streaming file (<c>&lt;pct&gt;,&lt;file&gt;</c>); the mount
+    /// state (<c>0..3</c>) and <c>Pending</c> are deliberately not tracked — the
+    /// sender probes storage availability with <c>$FI</c>.
+    /// </summary>
+    private static bool ApplySdField(ReadOnlySpan<char> value, MachineState state)
+    {
+        var comma = value.IndexOf(',');
+        if (comma <= 0)
+            return false;
+
+        if (!double.TryParse(value[..comma], NumberStyles.Float, CultureInfo.InvariantCulture, out var percent))
+            return false;
+
+        state.SdStreamProgress = percent;
+        state.SdStreamFile = value[(comma + 1)..].ToString();
         return true;
     }
 

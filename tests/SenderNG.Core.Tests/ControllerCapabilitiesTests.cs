@@ -396,4 +396,59 @@ public class ControllerAxisLetterTests
             (CNC.Core.Signals.MotorWarning | CNC.Core.Signals.MotorFault |
              CNC.Core.Signals.BlockDelete | CNC.Core.Signals.OptionalStop));
     }
+
+    [Fact]
+    public void Sd_and_YM_tokens_report_a_writable_file_system()
+    {
+        // grblHAL's SD plugin writes ",SD"; fs stream writes ",YM" when YModem is
+        // compiled in — and NOT ",FS". A YModem-capable SD build therefore
+        // advertises SD,YM with no FS token at all.
+        var caps = ControllerInfoParser.ParseInfo(
+            ["[VER:1.1f.20261201:grblHAL]", "[NEWOPT:ENUMS,RT+,ES,YM,SD]",
+             "[OPT:VNMSL+,100,1024,4,32]"]);
+        Assert.True(caps.IsGrblHAL);
+        Assert.True(caps.HasFileSystem);
+        Assert.True(caps.HasSdCard);
+        Assert.True(caps.HasYModemUpload);
+        Assert.False(caps.HasFtpTransfer);
+    }
+
+    [Fact]
+    public void Fs_token_alone_reports_a_file_system_without_an_sd_card()
+    {
+        // Read-only builds advertise ",FS" only: browsable storage, no upload.
+        var caps = ControllerInfoParser.ParseInfo(
+            ["[VER:1.1f.20261201:grblHAL]", "[NEWOPT:ENUMS,FS]"]);
+        Assert.True(caps.HasFileSystem);
+        Assert.False(caps.HasSdCard);
+        Assert.False(caps.HasYModemUpload);
+    }
+
+    [Fact]
+    public void Ftp_token_is_reported_separately()
+    {
+        var caps = ControllerInfoParser.ParseInfo(
+            ["[VER:1.1f.20261201:grblHAL]", "[NEWOPT:ENUMS,SD,YM,FTP]"]);
+        Assert.True(caps.HasFileSystem);
+        Assert.True(caps.HasSdCard);
+        Assert.True(caps.HasYModemUpload);
+        Assert.True(caps.HasFtpTransfer);
+    }
+
+    [Fact]
+    public void Controllers_without_file_system_tokens_report_none()
+    {
+        // Classic grbl has no [NEWOPT:] line, and grblHAL without the SD plugin
+        // lists unrelated tokens: neither implies storage.
+        var classic = ControllerInfoParser.ParseInfo(["Grbl 1.1h ['$' for help]"]);
+        Assert.False(classic.HasFileSystem);
+        Assert.False(classic.HasSdCard);
+
+        var hal = ControllerInfoParser.ParseInfo(
+            ["[VER:1.1f.20261201:grblHAL]", "[NEWOPT:ENUMS,TC,SED,RTC]"]);
+        Assert.False(hal.HasFileSystem);
+        Assert.False(hal.HasSdCard);
+        Assert.False(hal.HasYModemUpload);
+        Assert.False(hal.HasFtpTransfer);
+    }
 }

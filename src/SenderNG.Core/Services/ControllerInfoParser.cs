@@ -81,6 +81,10 @@ public static class ControllerInfoParser
         var optionalSignals = CNC.Core.Signals.Off;
         var hasSettingEnums = false;
         var hasSettingDescriptions = false;
+        var hasFileSystem = false;
+        var hasSdCard = false;
+        var hasYModem = false;
+        var hasFtp = false;
 
         foreach (var raw in lines)
         {
@@ -154,13 +158,24 @@ public static class ControllerInfoParser
                         // grblHAL $I extended options: BD=block delete, ES=e-stop,
                         // MW=motor warning, OS=optional stop (ioSender Grbl.cs
                         // Process "NEWOPT" case), plus ENUMS (settings database via
-                        // $ES/$EG) and SED (per-setting descriptions via $SED=).
+                        // $ES/$EG), SED (per-setting descriptions via $SED=) and the
+                        // file-system tokens: SD (SD card driver), FS (fs stream),
+                        // YM (YModem upload) and FTP (FTP server). The SD plugin
+                        // writes SD, fs stream writes FS or YM — a YModem build
+                        // advertises SD,YM with no FS token, so all three imply a
+                        // browsable file system.
                         if (kv.Length > 1)
                         {
                             optionalSignals |= NewOptionsToFlags(kv[1]);
                             var tokens = kv[1].Split(',');
                             hasSettingEnums |= tokens.Contains("ENUMS", StringComparer.Ordinal);
                             hasSettingDescriptions |= tokens.Contains("SED", StringComparer.Ordinal);
+                            hasSdCard |= tokens.Contains("SD", StringComparer.Ordinal);
+                            hasYModem |= tokens.Contains("YM", StringComparer.Ordinal);
+                            hasFtp |= tokens.Contains("FTP", StringComparer.Ordinal);
+                            hasFileSystem |= hasSdCard
+                                || hasYModem
+                                || tokens.Contains("FS", StringComparer.Ordinal);
                         }
                         break;
                     // [FIRMWARE:grbl] (classic), [FW_BUILD:...] and other lines carry
@@ -253,6 +268,10 @@ public static class ControllerInfoParser
             HomingEnabled = optLetters.Contains('H'),
             HasSettingEnums = hasSettingEnums,
             HasSettingDescriptions = hasSettingDescriptions,
+            HasFileSystem = hasFileSystem,
+            HasSdCard = hasSdCard,
+            HasYModemUpload = hasYModem,
+            HasFtpTransfer = hasFtp,
             OptionalSignals = optionalSignals,
         };
     }

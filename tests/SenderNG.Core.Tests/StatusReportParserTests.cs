@@ -170,4 +170,64 @@ public class StatusReportParserTests
         Assert.Equal([12, 34, 56], state.Positions);
         Assert.Equal([12, 34, 56], state.MachinePositions!);
     }
+
+    [Fact]
+    public void Sd_field_reports_the_streaming_file_and_progress()
+    {
+        // grblHAL's SD plugin appends |SD:<pct>,<filename> to every normal status
+        // report while it streams a file from the controller's storage.
+        var state = new MachineState(3);
+        Assert.True(StatusReportParser.Parse("<Run|WPos:0,0,0|SD:42.3,jog.nc>", state));
+
+        Assert.Equal("jog.nc", state.SdStreamFile);
+        Assert.Equal(42.3, state.SdStreamProgress);
+    }
+
+    [Fact]
+    public void Sd_file_name_may_contain_paths_and_commas_after_the_first()
+    {
+        var state = new MachineState(3);
+        Assert.True(StatusReportParser.Parse("<Run|WPos:0,0,0|SD:5.0,sub/dir/a,b.nc>", state));
+
+        Assert.Equal("sub/dir/a,b.nc", state.SdStreamFile);
+        Assert.Equal(5.0, state.SdStreamProgress);
+    }
+
+    [Fact]
+    public void Full_report_without_SD_keeps_a_running_controller_job()
+    {
+        // A full (0x87) status report omits the SD: streaming field even mid-job.
+        // The identity must survive it, else the observer UI would flicker off.
+        var state = new MachineState(3);
+        Assert.True(StatusReportParser.Parse("<Run|WPos:0,0,0|SD:10.0,job.nc>", state));
+        Assert.True(StatusReportParser.Parse("<Run|MPos:1,2,3|FS:500,0>", state));
+
+        Assert.Equal("job.nc", state.SdStreamFile);
+        Assert.Equal(10.0, state.SdStreamProgress);
+    }
+
+    [Fact]
+    public void Sd_job_ends_when_a_report_without_the_field_arrives_outside_run_or_hold()
+    {
+        var state = new MachineState(3);
+        Assert.True(StatusReportParser.Parse("<Run|WPos:0,0,0|SD:99.9,job.nc>", state));
+        Assert.True(StatusReportParser.Parse("<Idle|WPos:0,0,0|FS:0,0>", state));
+
+        Assert.Null(state.SdStreamFile);
+        Assert.Null(state.SdStreamProgress);
+    }
+
+    [Fact]
+    public void Sd_mount_state_and_pending_are_not_mistaken_for_a_streaming_file()
+    {
+        // Mount state (0..3) arrives on full reports; "Pending" while a rewound
+        // file waits for cycle start. Neither identifies a streaming file.
+        var state = new MachineState(3);
+        Assert.True(StatusReportParser.Parse("<Idle|WPos:0,0,0|SD:2>", state));
+        Assert.Null(state.SdStreamFile);
+
+        Assert.True(StatusReportParser.Parse("<Idle|WPos:0,0,0|SD:Pending>", state));
+        Assert.Null(state.SdStreamFile);
+        Assert.Null(state.SdStreamProgress);
+    }
 }

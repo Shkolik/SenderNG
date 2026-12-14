@@ -144,6 +144,34 @@ public sealed record ControllerCapabilities
     public bool HasSettingDescriptions { get; init; }
 
     /// <summary>
+    /// grblHAL only: the controller exposes a file system the host can browse and
+    /// stream from. Signalled by the <c>SD</c>, <c>FS</c> or <c>YM</c> token in
+    /// <c>[NEWOPT:]</c> — a build with YModem enabled advertises <c>SD,YM</c> and
+    /// no <c>FS</c> token, so any of the three counts.
+    /// </summary>
+    public bool HasFileSystem { get; init; }
+
+    /// <summary>
+    /// grblHAL only: an SD card driver is compiled in (<c>SD</c> token). The card
+    /// itself may still be absent/unmounted — that is a runtime state, not a
+    /// capability (<c>$FI</c> reports it).
+    /// </summary>
+    public bool HasSdCard { get; init; }
+
+    /// <summary>
+    /// grblHAL only: YModem upload is enabled and the active stream supports
+    /// byte writes (<c>YM</c> token). Without it a file cannot be written to the
+    /// controller's storage from the host.
+    /// </summary>
+    public bool HasYModemUpload { get; init; }
+
+    /// <summary>
+    /// grblHAL only: the controller runs an FTP server for file transfer
+    /// (<c>FTP</c> token). Reserved for a later, plugin-owned transfer path.
+    /// </summary>
+    public bool HasFtpTransfer { get; init; }
+
+    /// <summary>
     /// Signals the controller reports as available, discovered from <c>$I</c>
     /// (<c>[SIGNALS:]</c> chars, <c>[OPT:]</c> '+' for the safety door, <c>[NEWOPT:]</c>
     /// BD/ES/MW/OS). Mirrors ioSender's <c>OptionalSignals</c>: the signals panel

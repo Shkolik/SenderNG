@@ -768,6 +768,77 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         return reply;
     }
 
+    /// <summary>
+    /// Multi-line command exchange for callers that own a command's whole reply
+    /// (file listings, dumps, mount info). Reuses the reader's FIFO, so status
+    /// reports keep being parsed and can never be mistaken for reply lines, and
+    /// keeps the poll running (the private metadata exchanges suspend it — a
+    /// listing should not freeze the DRO). The terminal line is returned rather
+    /// than thrown: an <c>error:64</c> here means "the card is not mounted", not
+    /// "the transport broke".
+    /// </summary>
+    public async Task<GrblExchangeResult> ExchangeAsync(
+        string command,
+        Func<string, bool> isLast,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(isLast);
+
+        if (!IsConnected)
+            throw new InvalidOperationException("Not connected.");
+
+        // Same liveness/back-off nudge as a normal send: the command may start
+        // work, so revert the '?' poll to the fast rate.
+        Volatile.Write(ref _lastSendTicks, DateTime.UtcNow.Ticks);
+        if (_currentPollPeriodMs != _pollIntervalMs)
+            SetPollRate(_pollIntervalMs);
+
+        var lines = new List<string>();
+        string terminal = string.Empty;
+        var waiter = new ReplyWaiter
+        {
+            // Collect until the predicate names the terminal line; that line is the
+            // controller's verdict and is returned separately.
+            OnLine = line =>
+            {
+                if (isLast(line))
+                {
+                    terminal = line;
+                    return true;
+                }
+                lines.Add(line);
+                return false;
+            },
+        };
+
+        lock (_gate) _waiters.Enqueue(waiter);
+        try
+        {
+            await _transport.WriteLineAsync(command);
+        }
+        catch
+        {
+            // The command never reached the controller, so no reply is coming:
+            // drop the waiter instead of poisoning the FIFO for every later send.
+            lock (_gate)
+            {
+                if (_waiters.TryPeek(out var head) && ReferenceEquals(head, waiter))
+                    _waiters.Dequeue();
+                else
+                    waiter.TryComplete();
+            }
+            throw;
+        }
+
+        var cts = _cts ?? throw new InvalidOperationException("Command exchange requires a started service");
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, cts.Token);
+        await AwaitWaiterAsync(waiter, timeout ?? _commandTimeout, linked.Token);
+
+        return new GrblExchangeResult(lines, terminal);
+    }
+
     private async Task<string> SendCoreAsync(string line, CancellationToken cancellationToken, bool throwOnError)
     {
         if (!IsConnected)
@@ -1277,6 +1348,8 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             ? null
             : (double[])src.ProbePosition.Clone();
         copy.ActiveCoordinateSystem = src.ActiveCoordinateSystem;
+        copy.SdStreamFile = src.SdStreamFile;
+        copy.SdStreamProgress = src.SdStreamProgress;
         return copy;
     }
 

@@ -150,6 +150,29 @@ public interface IGrblService
     /// </summary>
     Task<SenderNG.Core.Models.ModalState?> ReadModalStateAsync() =>
         Task.FromResult<SenderNG.Core.Models.ModalState?>(null);
+
+    /// <summary>
+    /// Sends one command and collects its reply lines until <paramref name="isLast"/>
+    /// reports the terminal line, which is returned in
+    /// <see cref="GrblExchangeResult.Terminal"/> instead of being collected.
+    /// Unlike the internal metadata dumps (<c>$$</c>/<c>$I</c>/<c>$#</c>), this
+    /// keeps the status poll RUNNING: status reports are parsed before the reply
+    /// FIFO, so they can never be captured as reply lines, and the DRO stays live
+    /// through a long directory listing or file dump. The silence-based timeout
+    /// slides on every inbound line, so a large <c>$F&lt;=</c> dump never trips it;
+    /// pass a shorter window only for commands the firmware may ignore entirely.
+    /// The default implementation sends the line and reports a bare <c>ok</c> so
+    /// lightweight test doubles keep compiling.
+    /// </summary>
+    async Task<GrblExchangeResult> ExchangeAsync(
+        string command,
+        Func<string, bool> isLast,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default)
+    {
+        await SendAsync(command).ConfigureAwait(false);
+        return new GrblExchangeResult([], "ok");
+    }
 }
 
 /// <summary>grblHAL realtime command bytes. Coolant toggle bytes are identical
