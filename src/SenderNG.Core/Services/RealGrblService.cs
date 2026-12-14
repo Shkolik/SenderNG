@@ -68,6 +68,10 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
     private Timer? _pollTimer;
     private Timer? _healthTimer;
     private volatile bool _pollerSuspended;
+    // Exchanges that asked for quiet: their raw lines are not published on
+    // ReceivedLines (the console). Counter, not a flag, so overlapping quiet
+    // exchanges can never un-quiet each other.
+    private int _quietExchanges;
     private int _disconnecting;
     private int _pollIntervalMs = 200;
     private int _healthCheckIntervalMs = 1000;
@@ -738,6 +742,7 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
     {
         if (_cts is null)
             throw new InvalidOperationException("Not connected.");
+        ThrowIfControllerJobActive();
         // The poller stays active: grbl answers '?' as a realtime command even
         // while executing $H or a long MDI move, and those status reports are
         // what keep the silence-based CommandTimeout from firing spuriously.
@@ -758,6 +763,7 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
     {
         if (_cts is null)
             throw new InvalidOperationException("Not connected.");
+        ThrowIfControllerJobActive();
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cts.Token);
         var reply = await SendCoreAsync(line, linked.Token, throwOnError: false);
@@ -781,7 +787,8 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         string command,
         Func<string, bool> isLast,
         TimeSpan? timeout = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool quiet = false)
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(isLast);
@@ -814,29 +821,53 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         };
 
         lock (_gate) _waiters.Enqueue(waiter);
+        if (quiet)
+            Interlocked.Increment(ref _quietExchanges);
         try
         {
-            await _transport.WriteLineAsync(command);
-        }
-        catch
-        {
-            // The command never reached the controller, so no reply is coming:
-            // drop the waiter instead of poisoning the FIFO for every later send.
-            lock (_gate)
+            try
             {
-                if (_waiters.TryPeek(out var head) && ReferenceEquals(head, waiter))
-                    _waiters.Dequeue();
-                else
-                    waiter.TryComplete();
+                await _transport.WriteLineAsync(command);
             }
-            throw;
+            catch
+            {
+                // The command never reached the controller, so no reply is coming:
+                // drop the waiter instead of poisoning the FIFO for every later send.
+                lock (_gate)
+                {
+                    if (_waiters.TryPeek(out var head) && ReferenceEquals(head, waiter))
+                        _waiters.Dequeue();
+                    else
+                        waiter.TryComplete();
+                }
+                throw;
+            }
+
+            var cts = _cts ?? throw new InvalidOperationException("Command exchange requires a started service");
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, cts.Token);
+            await AwaitWaiterAsync(waiter, timeout ?? _commandTimeout, linked.Token);
+
+            return new GrblExchangeResult(lines, terminal);
         }
+        finally
+        {
+            if (quiet)
+                Interlocked.Decrement(ref _quietExchanges);
+        }
+    }
 
-        var cts = _cts ?? throw new InvalidOperationException("Command exchange requires a started service");
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, cts.Token);
-        await AwaitWaiterAsync(waiter, timeout ?? _commandTimeout, linked.Token);
-
-        return new GrblExchangeResult(lines, terminal);
+    /// <summary>
+    /// grblHAL's SD plugin drops every non-realtime host byte while it streams a
+    /// file from its own storage — without an <c>ok</c> or an <c>error</c>, so a
+    /// send would otherwise hang until the silence timeout. Refuse locally with a
+    /// clear message; the cycle bar's hold/resume/reset are realtime bytes and
+    /// still reach the controller.
+    /// </summary>
+    private void ThrowIfControllerJobActive()
+    {
+        if (_subject.Value.SdStreamFile is not null)
+            throw new InvalidOperationException(
+                "The controller is running its own file job; only hold, resume and stop are available.");
     }
 
     private async Task<string> SendCoreAsync(string line, CancellationToken cancellationToken, bool throwOnError)
@@ -1250,7 +1281,10 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
 
             // Raw line first: the console shows actual controller output (status
             // reports, ok/error replies, $I/$ settings dumps) unfiltered by parsing.
-            _receivedLines.OnNext(line);
+            // A quiet exchange (listing/dump) suppresses this so bulk transfers do
+            // not flood the console; the collected reply is unaffected.
+            if (Volatile.Read(ref _quietExchanges) == 0)
+                _receivedLines.OnNext(line);
 
             // Parse into a fresh snapshot so observers hold a stable instance that
             // later polls can't mutate out from under them (BehaviorSubject + in-place

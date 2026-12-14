@@ -161,6 +161,9 @@ public interface IGrblService
     /// through a long directory listing or file dump. The silence-based timeout
     /// slides on every inbound line, so a large <c>$F&lt;=</c> dump never trips it;
     /// pass a shorter window only for commands the firmware may ignore entirely.
+    /// <paramref name="quiet"/> keeps the exchange's raw lines out of
+    /// <see cref="ReceivedLines"/> (the console), so a directory listing or a file
+    /// dump cannot flood the log; the collected lines are unaffected.
     /// The default implementation sends the line and reports a bare <c>ok</c> so
     /// lightweight test doubles keep compiling.
     /// </summary>
@@ -168,7 +171,8 @@ public interface IGrblService
         string command,
         Func<string, bool> isLast,
         TimeSpan? timeout = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool quiet = false)
     {
         await SendAsync(command).ConfigureAwait(false);
         return new GrblExchangeResult([], "ok");

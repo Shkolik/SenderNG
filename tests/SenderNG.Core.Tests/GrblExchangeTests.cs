@@ -139,6 +139,55 @@ public class GrblExchangeTests
         Assert.True(result.IsOk);
     }
 
+    [Fact]
+    public async Task A_quiet_exchange_keeps_its_lines_out_of_the_raw_stream()
+    {
+        var transport = new FakeGrblTransport { AutoReply = false };
+        using var svc = new RealGrblService(transport) { PollIntervalMs = 50 };
+        await svc.ConnectAsync("fake");
+
+        var received = new System.Collections.Concurrent.ConcurrentBag<string>();
+        using var sub = svc.ReceivedLines.Subscribe(line => received.Add(line));
+
+        // A directory listing can be thousands of lines: it must not flood the
+        // console. A normal reply still shows.
+        var quiet = svc.ExchangeAsync("$F", IsTerminal, TimeSpan.FromSeconds(5), default, quiet: true);
+        await WaitUntil(() => transport.Sent.Contains("$F"));
+        transport.Enqueue("[FILE:a.nc|SIZE:1]");
+        transport.Enqueue("ok");
+        await quiet;
+
+        Assert.DoesNotContain(received, line => line.Contains("FILE:a.nc"));
+
+        var audible = svc.ExchangeAsync("$FI", IsTerminal, TimeSpan.FromSeconds(5));
+        await WaitUntil(() => transport.Sent.Contains("$FI"));
+        transport.Enqueue("[FS:FatFs@/ size 1 GB]");
+        transport.Enqueue("ok");
+        await audible;
+
+        Assert.Contains(received, line => line.Contains("FS:FatFs"));
+    }
+
+    [Fact]
+    public async Task Commands_are_refused_while_the_controller_runs_its_own_job()
+    {
+        var transport = new FakeGrblTransport();
+        using var svc = new RealGrblService(transport) { PollIntervalMs = 50 };
+        MachineState? latest = null;
+        using var sub = svc.State.Subscribe(state => latest = state);
+        await svc.ConnectAsync("fake");
+
+        transport.Enqueue("<Run|MPos:0,0,0|SD:10.0,job.nc>");
+        await WaitUntil(() => latest?.SdStreamFile is not null);
+
+        // grblHAL drops non-realtime bytes while it streams a file; the service
+        // refuses locally instead of letting the caller hang on a reply that never
+        // comes. Realtime bytes still reach the controller.
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => svc.SendAsync("G0 X1"));
+        Assert.Contains("running its own file job", ex.Message);
+        svc.SendRealtime(GrblRealtime.FeedHold);
+    }
+
     private static bool IsTerminal(string line) =>
         line == "ok" || line == "error" || line.StartsWith("error:", StringComparison.OrdinalIgnoreCase);
 

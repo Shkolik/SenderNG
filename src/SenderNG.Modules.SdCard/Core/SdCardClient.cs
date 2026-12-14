@@ -134,7 +134,9 @@ public sealed class SdCardClient : IDisposable
         RunAsync(async () =>
         {
             var command = all ? SdCardProtocol.ListAll : SdCardProtocol.List;
-            var reply = await ExchangeAsync(command, ct).ConfigureAwait(false);
+            // Quiet: a directory listing must not flood the console with one line
+            // per file (it can be thousands on a big card).
+            var reply = await ExchangeAsync(command, ct, quiet: true).ConfigureAwait(false);
             ThrowOnError(reply);
 
             var entries = new List<SdCardEntry>();
@@ -209,7 +211,8 @@ public sealed class SdCardClient : IDisposable
     /// <summary>The dump exchange itself; the caller already owns the operation gate.</summary>
     private async Task<string> DumpTextAsync(string path, IProgress<long>? progress, CancellationToken ct)
     {
-        var reply = await ExchangeAsync(SdCardProtocol.DumpPrefix + path, ct).ConfigureAwait(false);
+        // Quiet: a dumped program is tens of thousands of lines.
+        var reply = await ExchangeAsync(SdCardProtocol.DumpPrefix + path, ct, quiet: true).ConfigureAwait(false);
         ThrowOnError(reply);
 
         var text = new StringBuilder();
@@ -247,8 +250,8 @@ public sealed class SdCardClient : IDisposable
         }
     }
 
-    private Task<GrblExchangeResult> ExchangeAsync(string command, CancellationToken ct) =>
-        _grbl.ExchangeAsync(command, SdCardProtocol.IsTerminal, CommandTimeout, ct);
+    private Task<GrblExchangeResult> ExchangeAsync(string command, CancellationToken ct, bool quiet = false) =>
+        _grbl.ExchangeAsync(command, SdCardProtocol.IsTerminal, CommandTimeout, ct, quiet);
 
     private static void ThrowOnError(GrblExchangeResult reply)
     {

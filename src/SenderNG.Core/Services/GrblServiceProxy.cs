@@ -144,8 +144,9 @@ public class GrblServiceProxy : IGrblService, IGrblSettingsProvider
         string command,
         Func<string, bool> isLast,
         TimeSpan? timeout = null,
-        CancellationToken cancellationToken = default) =>
-        _inner.ExchangeAsync(command, isLast, timeout, cancellationToken);
+        CancellationToken cancellationToken = default,
+        bool quiet = false) =>
+        _inner.ExchangeAsync(command, isLast, timeout, cancellationToken, quiet);
 
     public void SendRealtime(byte code) => _inner.SendRealtime(code);
 

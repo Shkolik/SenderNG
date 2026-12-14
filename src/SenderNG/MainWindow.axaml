@@ -317,7 +317,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
                 <!-- Cycle bar: 4 Buttons left-aligned below Center TabControl — Height 28, flat contour glyphs black/white on bg -->
                 <Border Grid.Row="1" Background="{DynamicResource Sender.Bg.Chrome}" BorderBrush="{DynamicResource Sender.Border}" BorderThickness="0,1,0,0" Padding="4" HorizontalAlignment="Stretch">
-                    <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Left" VerticalAlignment="Center">
+                    <Grid ColumnDefinitions="Auto,*">
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Left" VerticalAlignment="Center">
                         <Button Command="{Binding CycleStartCommand}" ToolTip.Tip="{loc:HotkeyTip app.cycle.startTip, cycle.start}" CornerRadius="0" Background="{DynamicResource Sender.Bg.Button}" Foreground="{DynamicResource Sender.Text.OnButton}" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" Padding="8,0" FontSize="11" Height="28" MinHeight="28" VerticalAlignment="Center" VerticalContentAlignment="Center">
                             <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                                 <PathIcon Data="M6 5 L14 10 L6 15 Z" Width="12" Height="12" Foreground="{DynamicResource Sender.Text.OnButton}" VerticalAlignment="Center" />
@@ -343,6 +344,22 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                             </StackPanel>
                         </Button>
                     </StackPanel>
+                        <!-- Controller-driven file job (grblHAL SD streaming): the sender is
+                             an observer — only the cycle bar's realtime controls act on it. -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"
+                                    HorizontalAlignment="Right" VerticalAlignment="Center"
+                                    IsVisible="{Binding IsControllerJobActive}"
+                                    ToolTip.Tip="{Binding ControllerJobHint}">
+                            <TextBlock Text="SD" FontSize="10" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Sender.Text.Caption}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding ControllerJobText}" FontSize="11"
+                                       Foreground="{DynamicResource Sender.Text.Primary}" VerticalAlignment="Center"
+                                       MaxWidth="320" TextTrimming="CharacterEllipsis" />
+                            <ProgressBar Value="{Binding ControllerJobProgress}" Minimum="0" Maximum="100"
+                                         Width="90" Height="4" VerticalAlignment="Center"
+                                         IsIndeterminate="{Binding IsControllerJobProgressUnknown}" />
+                        </StackPanel>
+                    </Grid>
                 </Border>
             </Grid>
         </Border>

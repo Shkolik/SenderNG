@@ -126,6 +126,12 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     private string _mdiInput = string.Empty;
     private int _mdiHistoryIndex;
     private string _machineState = "Idle";
+
+    // Controller-driven file job (grblHAL SD plugin): the file and percent the
+    // controller reports while it streams from its own storage. Non-null means the
+    // sender is an OBSERVER — see IsControllerJobActive.
+    private string? _controllerJobFile;
+    private double? _controllerJobProgress;
     private int? _alarmCode;
     private string? _currentFileName;
     private IBrush _stateBrush = new SolidColorBrush(Color.Parse("#ffe8a0"));
@@ -255,13 +261,16 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         // machine-state checks only cover that no-program fallback. Buttons stay
         // visible — enablement (CanExecute) is what changes.
         CycleStartCommand = new DelegateCommand(_ => _ = CycleStartAsync(),
-            _ => IsConnected && (SessionPaused || (HasProgram && !SessionActive)
-                || (!HasProgram && (IsMachineState("Run") || IsMachineState("Hold")))));
+            _ => IsConnected && (IsControllerJobActive
+                ? IsMachineState("Hold") // observed handler job: resume only
+                : SessionPaused || (HasProgram && !SessionActive)
+                    || (!HasProgram && (IsMachineState("Run") || IsMachineState("Hold")))));
         FeedHoldCommand = new DelegateCommand(_ => FeedHold(),
             _ => (SessionActive && !SessionPaused) || (_program?.IsRunning != true && IsMachineState("Run")));
         StopCommand = new DelegateCommand(_ => StopMachine(),
             _ => IsMachineState("Hold") || IsMachineState("Run") || SessionActive);
-        RewindCommand = new DelegateCommand(_ => Rewind(), _ => HasProgram && !SessionActive);
+        RewindCommand = new DelegateCommand(_ => Rewind(),
+            _ => HasProgram && !SessionActive && !IsControllerJobActive);
 
         // Load-time tool-change question (the shell card). Answering completes the
         // await in the open-file flow; Cancel is null so the file stays closed.
@@ -273,11 +282,14 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         PromptStopCommand = new DelegateCommand(_ => _ = PromptStopAsync(),
             _ => _program is { IsToolChangePromptVisible: true });
         // Status bar buttons (ioSender semantics): Home -> $H, Unlock -> $X, Reset -> realtime 0x18.
-        HomeCommand = new DelegateCommand(_ => _ = SendLineAsync("$H", "Home"));
-        UnlockCommand = new DelegateCommand(_ => _ = SendLineAsync("$X", "Unlock"));
+        HomeCommand = new DelegateCommand(_ => _ = SendLineAsync("$H", "Home"),
+            _ => !IsControllerJobActive);
+        UnlockCommand = new DelegateCommand(_ => _ = SendLineAsync("$X", "Unlock"),
+            _ => !IsControllerJobActive);
         // Check toggles grbl check mode ($C): a dry run that verifies g-code and
         // simulates motion without moving the machine. Enabled only when connected.
-        CheckCommand = new DelegateCommand(_ => _ = SendLineAsync("$C", "Check mode toggle"), _ => IsConnected);
+        CheckCommand = new DelegateCommand(_ => _ = SendLineAsync("$C", "Check mode toggle"),
+            _ => IsConnected && !IsControllerJobActive);
         ResetCommand = new DelegateCommand(_ => SendRealtime(GrblRealtime.Reset, "Reset"));
         MdiHistoryPrevCommand = new DelegateCommand(_ => MdiHistoryPrev());
         MdiHistoryNextCommand = new DelegateCommand(_ => MdiHistoryNext());
@@ -1174,7 +1186,43 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     /// is <c>IsEnabled = !IsJobRunning</c>). It stays available in Alarm on purpose —
     /// that is where the operator types <c>$X</c>/<c>$H</c> to recover.
     /// </summary>
-    public bool CanSendMdi => !SessionActive;
+    public bool CanSendMdi => !SessionActive && !IsControllerJobActive;
+
+    /// <summary>
+    /// True while the controller streams a file from its own storage — a job started
+    /// from the machine's own screen, or by an <c>$F=&lt;file&gt;</c> typed into MDI
+    /// or a macro. While grblHAL streams, it silently drops every non-realtime host
+    /// byte, so the sender turns into an observer: normal sends are refused locally
+    /// (they would hang until the silence timeout), and the cycle bar's hold /
+    /// resume / stop become plain realtime bytes. The app never starts such a job
+    /// itself: with the sender connected, the sender owns the cycle.
+    /// </summary>
+    public bool IsControllerJobActive => _controllerJobFile is not null;
+
+    /// <summary>"job.nc · 42.3%" for the cycle-bar indicator; empty when no
+    /// controller-driven job is running.</summary>
+    public string ControllerJobText => _controllerJobFile is null
+        ? string.Empty
+        : _controllerJobProgress is { } percent
+            ? $"{_controllerJobFile} · {percent:0.0}%"
+            : _controllerJobFile;
+
+    /// <summary>The file the controller is running (empty when none).</summary>
+    public string ControllerJobFile => _controllerJobFile ?? string.Empty;
+
+    /// <summary>Reported progress 0-100 (0 when the controller has not reported it).</summary>
+    public double ControllerJobProgress => _controllerJobProgress ?? 0;
+
+    /// <summary>False while a full status report omits the progress field mid-job.</summary>
+    public bool IsControllerJobProgressKnown => _controllerJobProgress is not null;
+
+    /// <summary>Progress bar indeterminate flag (the inverse of
+    /// <see cref="IsControllerJobProgressKnown"/>, bound directly by the view).</summary>
+    public bool IsControllerJobProgressUnknown => _controllerJobProgress is null;
+
+    /// <summary>Indicator tooltip.</summary>
+    public string ControllerJobHint => LocText.Resolve("app.msg.controllerJobHint",
+        "Running on the controller — only hold, resume and stop are available.");
 
     public ICommand ConnectCommand { get; }
 
@@ -1987,6 +2035,13 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     /// </summary>
     private async Task CycleStartAsync()
     {
+        if (IsControllerJobActive)
+        {
+            // Observed handler job: Start is resume only (a hold), never a host run —
+            // the controller owns the plan and would ignore the stream anyway.
+            SendRealtime(GrblRealtime.CycleStart, "Cycle Start");
+            return;
+        }
         if (_program is { IsRunning: true })
         {
             // A paused run resumes on cycle start; a running machine ignores it.
@@ -2019,6 +2074,14 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     /// ending the streaming session so it never resumes.</summary>
     private void StopMachine()
     {
+        if (IsControllerJobActive)
+        {
+            // A controlled stop (0x19) cancels motion but the plugin keeps feeding
+            // the file once the state is Idle again, so only a reset ends an
+            // observed job. Bench test T1 confirms this on a real board.
+            SendRealtime(GrblRealtime.Reset, "Stop controller job");
+            return;
+        }
         // Parked at a tool change the card owns the stop: a soft stop ends the run and
         // releases the pause hold, leaving the machine where it stands. The hard byte
         // below would reset a classic board and lose its position for no reason.
@@ -2249,7 +2312,49 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         if (state is null) return;
         ApplyMachineState(state.Status, state.AlarmCode);
         UpdateSignals(state);
+        ApplyControllerJob(state.SdStreamFile, state.SdStreamProgress);
         ClearTransientErrorOnIdle(state.Status);
+    }
+
+    /// <summary>
+    /// Tracks the controller's own file streaming (grblHAL <c>|SD:pct,file</c>).
+    /// Entering the state is announced once and re-gates the whole cycle bar; the
+    /// progress text follows every report (the percent changes while the file
+    /// streams). A full (0x87) report omits the field mid-job, and the parser keeps
+    /// the last value across it, so this only sees null when the job really ended.
+    /// </summary>
+    private void ApplyControllerJob(string? file, double? progress)
+    {
+        var wasActive = IsControllerJobActive;
+        var isActive = file is not null;
+        var progressChanged = _controllerJobProgress != progress;
+        if (!wasActive && !isActive && !progressChanged)
+            return;
+        _controllerJobFile = file;
+        _controllerJobProgress = progress;
+
+        if (isActive != wasActive)
+        {
+            Status = isActive
+                ? LocText.Format("app.msg.controllerJobStarted",
+                    "Controller is running {0} from its storage — only hold, resume and stop are available.", file)
+                : LocText.Resolve("app.msg.controllerJobFinished", "Controller file job finished");
+            RaiseProgramCommands();
+            (HomeCommand as DelegateCommand)?.RaiseCanExecuteChanged();
+            (UnlockCommand as DelegateCommand)?.RaiseCanExecuteChanged();
+            (CheckCommand as DelegateCommand)?.RaiseCanExecuteChanged();
+            OnPropertyChanged(nameof(IsControllerJobActive));
+            OnPropertyChanged(nameof(ControllerJobHint));
+        }
+
+        OnPropertyChanged(nameof(ControllerJobText));
+        OnPropertyChanged(nameof(ControllerJobFile));
+        if (progressChanged)
+        {
+            OnPropertyChanged(nameof(ControllerJobProgress));
+            OnPropertyChanged(nameof(IsControllerJobProgressKnown));
+            OnPropertyChanged(nameof(IsControllerJobProgressUnknown));
+        }
     }
 
     /// <summary>Shows a controller error line in the status bar and remembers it so
