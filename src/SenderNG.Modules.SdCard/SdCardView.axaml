@@ -41,7 +41,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
              mc:Ignorable="d" d:DesignWidth="420" d:DesignHeight="640"
              x:Class="SenderNG.Modules.SdCard.SdCardView"
              x:DataType="vm:SdCardViewModel"
-             Width="480">
+             Width="540">
 
     <UserControl.Styles>
         <Style Selector="TextBlock.caption">
@@ -59,14 +59,36 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         <Style Selector="TextBlock.folder">
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
+        <!-- Refresh as a glyph: borderless and quiet until hovered/pressed. -->
+        <Style Selector="Button.icon">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="4,0" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="FontWeight" Value="Normal" />
+            <Setter Property="Foreground" Value="{DynamicResource Sender.Text.Primary}" />
+        </Style>
+        <Style Selector="Button.icon:pointerover">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Button.icon:pressed">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="FontWeight" Value="Bold" />
+        </Style>
     </UserControl.Styles>
 
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
         <StackPanel Spacing="6" Margin="6">
 
-            <!-- Current directory -->
-            <TextBlock Text="{Binding PathText}" Classes="line" Margin="0,2,0,0"
-                       TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding PathText}" />
+            <!-- Current directory + refresh glyph -->
+            <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
+                <TextBlock Text="{Binding PathText}" Classes="line" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding PathText}" />
+                <Button Grid.Column="1" Content="↻" Classes="icon" Margin="6,0,0,0"
+                        Command="{Binding RefreshCommand}" ToolTip.Tip="{Binding RefreshLabel}" />
+            </Grid>
 
             <TextBlock Text="{Binding FreeSpaceText}" Classes="caption" IsVisible="{Binding HasFreeSpace}" />
 
@@ -147,14 +169,12 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
             <!-- Actions: the sender owns the cycle, so a file is only ever loaded into the Program tab -->
             <WrapPanel Orientation="Horizontal" Margin="0,2,0,0">
-                <Button Content="{Binding RefreshLabel}" Command="{Binding RefreshCommand}" Classes="act"
-                        Margin="0,0,14,4" />
                 <Button Content="{Binding NewFolderLabel}" Command="{Binding NewFolderCommand}" Classes="act"
-                        Margin="0,0,6,4" />
-                <Button Content="{Binding UploadLabel}" Command="{Binding UploadCommand}" Classes="act" Margin="0,0,6,4" />
-                <Button Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}" Classes="act" Margin="0,0,6,4" />
-                <Button Content="{Binding DownloadToRunLabel}" Command="{Binding DownloadToRunCommand}" Classes="act" Margin="0,0,6,4" />
-                <Button Content="{Binding DeleteLabel}" Command="{Binding DeleteCommand}" Classes="act" Margin="0,0,6,4" />
+                        Margin="0,0,5,4" />
+                <Button Content="{Binding UploadLabel}" Command="{Binding UploadCommand}" Classes="act" Margin="0,0,5,4" />
+                <Button Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}" Classes="act" Margin="0,0,5,4" />
+                <Button Content="{Binding DownloadToRunLabel}" Command="{Binding DownloadToRunCommand}" Classes="act" Margin="0,0,5,4" />
+                <Button Content="{Binding DeleteLabel}" Command="{Binding DeleteCommand}" Classes="act" Margin="0,0,5,4" />
             </WrapPanel>
 
         </StackPanel>

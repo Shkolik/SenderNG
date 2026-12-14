@@ -46,10 +46,22 @@ public partial class SdCardView : UserControl
     public SdCardView()
     {
         InitializeComponent();
-        // The app applies the saved language after the UI is built, so re-read the
-        // labels whenever the flyout is (re)attached.
-        AttachedToVisualTree += (_, _) => (DataContext as SdCardViewModel)?.RefreshLocalization();
-        DataContextChanged += (_, _) => (DataContext as SdCardViewModel)?.RefreshLocalization();
+        // The host swaps the drawer's content on open/close, so attachment happens
+        // once per open: re-read the labels (the app applies the saved language after
+        // the UI is built) and refresh the browser so a card changed elsewhere shows.
+        AttachedToVisualTree += (_, _) => OnOpened();
+        DataContextChanged += (_, _) => OnOpened();
+    }
+
+    private void OnOpened()
+    {
+        if (DataContext is not SdCardViewModel vm)
+            return;
+        vm.RefreshLocalization();
+        // Quiet: opening the drawer should not flash the busy panel for a listing
+        // that usually takes well under a second.
+        if (vm.RefreshCommand.CanExecute(null))
+            _ = vm.RefreshAsync(quiet: true);
     }
 
     /// <summary>A double-click opens a folder (or "..") and, for a file, downloads it
