@@ -73,9 +73,14 @@ Round 2 (same board/card, `SENDERNG_HW_TCP` pointing at the bench endpoint):
 - **Upload abort** - `CAN CAN` is required: the receiver detaches the stream and waits, so an abort
   that does not deliver the sequence wedges the board (observed: network dead until power cycle).
   The sequence is only safe while the receiver is inside a YModem transfer: `CAN` is `0x18`, which
-  the normal parser treats as a reset, so the module never sends it before the header is accepted,
-  after the receiver's own CAN, or once EOT has gone out. A cancelled upload leaves a 0-byte file;
-  the module deletes that stub (only when it was not a pre-existing empty file) and refreshes.
+  the normal parser treats as a reset. The receiver enters YModem mode on the first SOH of the
+  header (its initial-SOH trap), so the host treats the transfer as engaged from the moment the
+  header starts going out — a cancel while waiting for the header ACK still sends CAN (a bench run
+  hit exactly that window and wedged the board). It never sends CAN after the receiver's own CAN
+  or once EOT has gone out. Frames are written whole (the cancel is checked between frames; a
+  half-written frame would swallow the CAN pair as payload), and the host waits 200 ms after the
+  pair before the post-transfer `?` poll. A cancelled upload leaves a 0-byte file; the module
+  deletes that stub (only when it was not a pre-existing empty file) and refreshes.
 - **WebSocket** - the full 7-test bench suite (YModem upload, 3 MB transfer, cancel, abort, folders,
   job hold/resume/stop) passes against the firmware's own WS listener on `ws://192.168.5.1`
   (port 80, `$307=80`, `$70` = Telnet|Websocket). One earlier boot had no listener at all (ports

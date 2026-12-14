@@ -201,6 +201,8 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(FreeSpaceText));
         if (_stateRenderer is not null)
             StateText = _stateRenderer();
+        if (_busyRenderer is not null)
+            BusyText = _busyRenderer();
     }
 
     /// <summary>Empty-state / error / result line; hidden when empty.</summary>
@@ -366,7 +368,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
             return;
         }
 
-        await RunAsync(LocText.Resolve("module.sdcard.reading", "Reading storage…"),
+        await RunAsync(() => LocText.Resolve("module.sdcard.reading", "Reading storage…"),
             RefreshCoreAsync, quiet);
     }
 
@@ -379,7 +381,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
             return;
         }
 
-        await RunAsync(LocText.Resolve("module.sdcard.reading", "Reading storage…"), async ct =>
+        await RunAsync(() => LocText.Resolve("module.sdcard.reading", "Reading storage…"), async ct =>
         {
             var current = await _client.ReadFileSystemOptionsAsync(ct).ConfigureAwait(false) ?? 0;
             var updated = enabled ? (current | 4) : (current & ~4);
@@ -448,7 +450,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
 
         var total = file.Size;
         await RunAsync(
-            LocText.Format("module.sdcard.downloading", "Downloading {0}…", file.Name),
+            () => LocText.Format("module.sdcard.downloading", "Downloading {0}…", file.Name),
             async ct =>
             {
                 var progress = MakeProgress(total);
@@ -466,7 +468,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
 
         var total = file.Size;
         await RunAsync(
-            LocText.Format("module.sdcard.readingFile", "Reading {0}…", file.Name),
+            () => LocText.Format("module.sdcard.readingFile", "Reading {0}…", file.Name),
             async ct =>
             {
                 var progress = MakeProgress(total);
@@ -491,7 +493,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         // deriving the parent from PathText would be wrong while $PWD is missing.
         var target = entry.Name == ".." ? ".." : entry.Path;
         await RunAsync(
-            LocText.Format("module.sdcard.opening", "Opening {0}…", entry.DisplayName),
+            () => LocText.Format("module.sdcard.opening", "Opening {0}…", entry.DisplayName),
             async ct =>
             {
                 await _client.ChangeDirectoryAsync(target, ct).ConfigureAwait(false);
@@ -545,7 +547,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         CancelNewFolder();
 
         await RunAsync(
-            LocText.Format("module.sdcard.creatingFolder", "Creating {0}…", name),
+            () => LocText.Format("module.sdcard.creatingFolder", "Creating {0}…", name),
             async ct =>
             {
                 try
@@ -614,12 +616,14 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         {
             var all = await _client.ListAsync(true, CancellationToken.None).ConfigureAwait(false);
             existingSize = all.FirstOrDefault(file => !file.IsDirectory &&
-                file.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Size;
+                file.Name.Equals(name, StringComparison.OrdinalIgnoreCase) &&
+                IsInCurrentDirectory(file.Path))?.Size;
         }
         catch (Exception)
         {
             existingSize = Files.FirstOrDefault(file => !file.IsDirectory &&
-                file.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Size;
+                file.Name.Equals(name, StringComparison.OrdinalIgnoreCase) &&
+                IsInCurrentDirectory(file.Path))?.Size;
         }
 
         if (existingSize is not null)
@@ -629,6 +633,24 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         }
 
         await RunUploadAsync(path, name, null);
+    }
+
+    /// <summary>
+    /// True when a listing row belongs to the controller's current working
+    /// directory. Hierarchical rows are leaf-relative; with the flat recursive
+    /// listing a row carries a path, compared here against <c>$PWD</c> so a
+    /// same-named file in another folder does not trigger a false overwrite prompt.
+    /// </summary>
+    private bool IsInCurrentDirectory(string entryPath)
+    {
+        var slash = entryPath.LastIndexOf('/');
+        if (slash < 0)
+            return true;
+        var cwd = PathText.TrimEnd('/');
+        var directory = entryPath[..slash].TrimEnd('/');
+        if (!entryPath.StartsWith('/'))
+            directory = cwd + "/" + directory; // relative flat row under the cwd
+        return string.Equals(directory, cwd, StringComparison.OrdinalIgnoreCase);
     }
 
     private void BeginUploadConfirm(string path, string name, long? existingSize)
@@ -683,7 +705,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         }
 
         await RunAsync(
-            LocText.Format("module.sdcard.uploading", "Uploading {0}…", name),
+            () => LocText.Format("module.sdcard.uploading", "Uploading {0}…", name),
             async ct =>
             {
                 try
@@ -759,7 +781,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
 
         var isDirectory = file.IsDirectory;
         await RunAsync(
-            LocText.Format("module.sdcard.deleting", "Deleting {0}…", file.Name),
+            () => LocText.Format("module.sdcard.deleting", "Deleting {0}…", file.Name),
             async ct =>
             {
                 try
@@ -840,7 +862,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
     /// surface. Continuations may resume on a pool thread, so every UI mutation
     /// goes through <see cref="UiThread"/>.
     /// </summary>
-    private async Task RunAsync(string busyText, Func<CancellationToken, Task> operation, bool quiet = false)
+    private async Task RunAsync(Func<string> busyText, Func<CancellationToken, Task> operation, bool quiet = false)
     {
         if (_operationInFlight)
         {
@@ -851,6 +873,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         }
 
         _operationInFlight = true;
+        _busyRenderer = quiet ? null : busyText;
         var cts = new CancellationTokenSource();
         _cts = cts;
         var ct = cts.Token;
@@ -859,7 +882,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         {
             if (!quiet)
             {
-                BusyText = busyText;
+                BusyText = busyText();
                 ProgressValue = 0;
                 IsProgressIndeterminate = true;
                 IsBusy = true;
@@ -883,6 +906,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         finally
         {
             _operationInFlight = false;
+            _busyRenderer = null;
             if (ReferenceEquals(_cts, cts))
                 _cts = null;
             cts.Dispose();
@@ -1035,6 +1059,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
     }
 
     private Func<string>? _stateRenderer;
+    private Func<string>? _busyRenderer;
 
     private void SetState(string text)
     {

@@ -212,6 +212,7 @@ public sealed class OffsetsViewModel : ViewModelBase
     private string _status = string.Empty;
     private bool _saving;
     private bool _isAlarm;
+    private bool _controllerJob;
     private string _controllerKey = "unknown";
     private int _visibleTools = 8;
 
@@ -341,7 +342,7 @@ public sealed class OffsetsViewModel : ViewModelBase
 
     /// <summary>Editor usable state: while the controller is in Alarm, grbl rejects
     /// every offset/tool write, so the editor disables itself.</summary>
-    public bool IsReady => !_isAlarm;
+    public bool IsReady => !_isAlarm && !_controllerJob;
 
     public bool ShowToolTable
     {
@@ -511,9 +512,11 @@ public sealed class OffsetsViewModel : ViewModelBase
             return;
         _lastState = state;
         var alarm = state.Status?.Contains("Alarm", StringComparison.OrdinalIgnoreCase) == true;
-        if (alarm != _isAlarm)
+        var job = state.SdStreamFile is not null;
+        if (alarm != _isAlarm || job != _controllerJob)
         {
             _isAlarm = alarm;
+            _controllerJob = job;
             OnPropertyChanged(nameof(IsReady));
         }
         // grblHAL reports WCS: in every status report — the live active system.

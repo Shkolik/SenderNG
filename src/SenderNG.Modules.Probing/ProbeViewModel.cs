@@ -1209,8 +1209,9 @@ public class ProbeViewModel : ViewModelBase
 
     private bool _jobWasRunning;
 
-    /// <summary>True while a program session streams or is paused.</summary>
-    private bool IsJobRunning => _program?.IsRunning == true;
+    /// <summary>True while a program session streams or is paused, or the controller
+    /// is streaming its own file (observer mode — probes would be dropped).</summary>
+    private bool IsJobRunning => _program?.IsRunning == true || _grbl?.IsControllerJobActive == true;
 
     /// <summary>Re-gate Start when the session flag flips (otherwise a no-op).</summary>
     private void RefreshJobGate()

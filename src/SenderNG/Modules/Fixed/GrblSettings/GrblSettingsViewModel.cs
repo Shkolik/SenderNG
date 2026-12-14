@@ -386,6 +386,8 @@ public sealed class GrblSettingsViewModel : ViewModelBase
 {
     private readonly IGrblSettingsProvider _provider;
     private readonly IGrblService _grbl;
+    private readonly IDisposable _stateSubscription;
+    private bool _controllerJob;
     private readonly LocalizationService _localization;
     private readonly IFileDialogService? _dialogs;
     private readonly List<GrblSettingItem> _allItems = new();
@@ -484,7 +486,7 @@ public sealed class GrblSettingsViewModel : ViewModelBase
     /// owner-modal and cannot observe a connection change while it is open, so this is a
     /// snapshot the view uses for button enablement; the commands re-check at run time.
     /// </summary>
-    public bool CanTransfer => _grbl.IsConnected;
+    public bool CanTransfer => _grbl.IsConnected && !_controllerJob;
 
     /// <summary>A parsed backup is waiting for Apply / Cancel — shows the inline confirm strip.</summary>
     public bool HasRestorePlan => _restorePlan is not null;
@@ -508,6 +510,14 @@ public sealed class GrblSettingsViewModel : ViewModelBase
         _grbl = grbl ?? throw new ArgumentNullException(nameof(grbl));
         _localization = localization ?? throw new ArgumentNullException(nameof(localization));
         _dialogs = dialogs;
+        _stateSubscription = grbl.State.Subscribe(state =>
+        {
+            var job = state.SdStreamFile is not null;
+            if (job == _controllerJob)
+                return;
+            _controllerJob = job;
+            SenderNG.UiThread.Post(() => OnPropertyChanged(nameof(CanTransfer)));
+        });
 
         LoadCommand = new DelegateCommand(_ => _ = LoadAsync());
         SaveCommand = new DelegateCommand(_ => _ = SaveAsync());

@@ -98,6 +98,7 @@ public sealed class WorkParametersViewModel : ViewModelBase
     private readonly SettingsService? _settingsService;
     private readonly IDisposable _stateSubscription;
     private readonly IDisposable _workParametersSubscription;
+    private bool _controllerJob;
     private string _selectedCoordinateSystem = "G54";
     private int _selectedTool;
     private bool _isTloActive;
@@ -287,6 +288,15 @@ public sealed class WorkParametersViewModel : ViewModelBase
     {
         if (state is null)
             return;
+        var job = state.SdStreamFile is not null;
+        if (job != _controllerJob)
+        {
+            _controllerJob = job;
+            OnPropertyChanged(nameof(CanChange));
+        }
         IsToolChanging = state.IsToolChanging;
     }
+
+    /// <summary>The selectors write the controller; refused while an SD job streams.</summary>
+    public bool CanChange => _grbl.IsConnected && !_controllerJob;
 }

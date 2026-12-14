@@ -142,7 +142,7 @@ public sealed class GotoViewModel : ViewModelBase
     /// Goto panel from <c>IsJobRunning</c> (<c>GotoBaseControl.xaml</c>), and
     /// recording "home" from a moving machine would store the wrong reference.
     /// </summary>
-    public bool CanOperate => IsHomed && !IsJobRunning && !_grbl.IsControllerJobActive;
+    public bool CanOperate => IsHomed && !IsJobRunning && _lastSdFile is null;
 
     public ObservableCollection<GotoAxisRow> GotoAxes { get; } = new();
 

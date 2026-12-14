@@ -50,14 +50,16 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
             <Grid Grid.Row="1" ColumnDefinitions="100,*" Margin="0,2,0,0">
                 <!-- Coordinate selector: fixed 100px (same as the Offsets editor's
                      selector), a small 3px gap to the tool selector. -->
-                <ComboBox Grid.Column="0" HorizontalAlignment="Stretch" ItemsSource="{Binding CoordinateSystemCodes}"
-                          SelectedItem="{Binding SelectedCoordinateSystem, Mode=OneWay}"
+        <ComboBox Grid.Column="0" HorizontalAlignment="Stretch" ItemsSource="{Binding CoordinateSystemCodes}"
+            IsEnabled="{Binding CanChange}"
+            SelectedItem="{Binding SelectedCoordinateSystem, Mode=OneWay}"
                           SelectionChanged="CoordinateSystemChanged" CornerRadius="0" Height="28" Margin="0,0,3,0" />
                 <!-- Tool selector: fills the remaining width (star column + MinWidth
                      floor) and is content-independent — a long tool name stretches
                      the combo's popup, never the control itself (labels trim). -->
-                <ComboBox Grid.Column="1" ItemsSource="{Binding Tools}"
-                          SelectedItem="{Binding SelectedToolRow, Mode=OneWay}"
+        <ComboBox Grid.Column="1" ItemsSource="{Binding Tools}"
+            IsEnabled="{Binding CanChange}"
+            SelectedItem="{Binding SelectedToolRow, Mode=OneWay}"
                           SelectionChanged="ToolChanged" CornerRadius="0" Height="28"
                           HorizontalAlignment="Stretch" Margin="10,0,3,0">
                     <ComboBox.ItemTemplate>

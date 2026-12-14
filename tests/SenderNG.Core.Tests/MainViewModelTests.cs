@@ -187,6 +187,32 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public async Task Cancelling_a_load_closes_the_tool_change_prompt()
+    {
+        var settings = MakeSettings();
+        var profile = settings.Load();
+        profile.ToolChangeMode = CNC.Core.Services.ToolChangeMode.Ask;
+        settings.Save(profile);
+        var grbl = new DemoGrblService(profile);
+        var services = new ServiceCollection();
+        services.AddSingleton(settings);
+        services.AddSingleton<IGrblService>(grbl);
+        services.AddSingleton<ProgramViewModel>();
+        using var provider = services.BuildServiceProvider();
+        var vm = new MainViewModel(grbl, settings, provider);
+        using var cts = new CancellationTokenSource();
+
+        var load = vm.LoadTextAsync("M6 T1\nG0 X0\nM2", "tc.nc", cts.Token);
+        for (var i = 0; i < 2000 && !vm.IsLoadPromptVisible; i++)
+            await Task.Delay(10);
+        Assert.True(vm.IsLoadPromptVisible, "the tool-change question should be shown");
+
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => load);
+        Assert.False(vm.IsLoadPromptVisible, "a cancelled load must close its prompt");
+    }
+
+    [Fact]
     public void Startup_state_is_not_connected_with_clear_indicators()
     {
         var settings = MakeSettings();

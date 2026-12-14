@@ -102,12 +102,14 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                                 Height="28" MinHeight="28" CornerRadius="0"
                                 Background="{DynamicResource Sender.Bg.Button}" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1"
                                 Padding="14,0" VerticalContentAlignment="Center" />
-                        <Button Content="{loc:Loc module.grbl-settings.load}" Command="{Binding LoadCommand}"
-                                Height="28" MinHeight="28" CornerRadius="0"
+                <Button Content="{loc:Loc module.grbl-settings.load}" Command="{Binding LoadCommand}"
+                    IsEnabled="{Binding CanTransfer}"
+                    Height="28" MinHeight="28" CornerRadius="0"
                                 Background="{DynamicResource Sender.Bg.Button}" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1"
                                 Padding="14,0" VerticalContentAlignment="Center" />
-                        <Button Content="{loc:Loc module.grbl-settings.saveChanges}" Command="{Binding SaveCommand}"
-                                Height="28" MinHeight="28" CornerRadius="0"
+                <Button Content="{loc:Loc module.grbl-settings.saveChanges}" Command="{Binding SaveCommand}"
+                    IsEnabled="{Binding CanTransfer}"
+                    Height="28" MinHeight="28" CornerRadius="0"
                                 Background="{DynamicResource Sender.Bg.Button}" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1"
                                 Padding="14,0" VerticalContentAlignment="Center" />
                     </StackPanel>

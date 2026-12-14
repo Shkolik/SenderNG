@@ -57,8 +57,9 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                         <!-- Unit only when it is not the ordinary mm: a rotary axis reads in degrees. -->
                         <TextBlock Grid.Column="2" Text="{Binding Unit}" FontSize="11" Foreground="{DynamicResource Sender.Text.Muted.Alt}"
                                    VerticalAlignment="Center" Margin="2,0,0,0" />
-                        <Button Grid.Column="3" Content="0" Command="{Binding $parent[UserControl].((vm:DroViewModel)DataContext).ZeroAxisCommand}"
-                                CommandParameter="{Binding Letter}"
+        <Button Grid.Column="3" Content="0" Command="{Binding $parent[UserControl].((vm:DroViewModel)DataContext).ZeroAxisCommand}"
+        IsEnabled="{Binding $parent[UserControl].((vm:DroViewModel)DataContext).CanZero}"
+        CommandParameter="{Binding Letter}"
                                 Width="34" Height="32" MinHeight="32" CornerRadius="0"
                                 Background="{DynamicResource Sender.Bg.Button}" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" Padding="0"
                                 FontSize="15" FontWeight="SemiBold" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
@@ -68,7 +69,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
             </ItemsControl.ItemTemplate>
         </ItemsControl>
 
-        <Button Content="{loc:Loc module.dro.zeroAll}" Command="{Binding ZeroAllCommand}"
+<Button Content="{loc:Loc module.dro.zeroAll}" Command="{Binding ZeroAllCommand}"
+        IsEnabled="{Binding CanZero}"
                 ToolTip.Tip="{loc:HotkeyTip module.dro.zeroAll, dro.zero.all}"
                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                 Height="32" MinHeight="32" CornerRadius="0"

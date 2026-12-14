@@ -1743,7 +1743,7 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     /// operator cancelled, and the file is not loaded.
     /// </summary>
     private async Task<CNC.Core.Services.ToolChangeMode?> ResolveToolChangeModeAsync(
-        string fileName, int toolChanges)
+        string fileName, int toolChanges, CancellationToken cancellationToken = default)
     {
         var profile = _settingsService.Load();
         if (profile.ToolChangeMode != CNC.Core.Services.ToolChangeMode.Ask)
@@ -1759,9 +1759,14 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         OnPropertyChanged(nameof(LoadPromptBody));
         OnPropertyChanged(nameof(LoadPromptCheckHint));
 
-        var answer = await _toolChangeAnswer.Task;
+        // A cancelled load (e.g. the SD module button) must not leave the prompt
+        // open and the caller waiting forever.
+        using var registration = cancellationToken.Register(
+            () => _toolChangeAnswer?.TrySetResult(null));
+        var answer = await _toolChangeAnswer.Task.ConfigureAwait(true);
         _toolChangeAnswer = null;
         SetLoadPromptVisible(false);
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (answer is null)
             return null;
@@ -1900,7 +1905,7 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         var toolChangesConverted = 0;
         if (parsed.HasToolChangeCommands)
         {
-            var mode = await ResolveToolChangeModeAsync(displayName, parsed.ToolChanges.Count);
+            var mode = await ResolveToolChangeModeAsync(displayName, parsed.ToolChanges.Count, cancellationToken);
             if (mode is null)
             {
                 Status = LocText.Format("app.msg.loadCancelled", "Load cancelled: {0}", displayName);

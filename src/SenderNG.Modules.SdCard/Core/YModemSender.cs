@@ -154,7 +154,7 @@ public static class YModemSender
 
     private static async Task SendHeaderAsync(
         IGrblByteChannel channel, string remoteName, long contentLength, CancellationToken ct,
-        Action onAccepted)
+        Action onEngaged)
     {
         var name = Encoding.ASCII.GetBytes(remoteName);
         var size = Encoding.ASCII.GetBytes(contentLength.ToString(CultureInfo.InvariantCulture));
@@ -165,9 +165,15 @@ public static class YModemSender
         name.CopyTo(payload, 0);
         size.CopyTo(payload, name.Length + 1);
 
+        // The first SOH of the header is what puts the controller into YModem mode
+        // (its "initial SOH" trap). From the moment the frame starts going out the
+        // receiver may be waiting for packet 0, so a cancel must be answered with
+        // CAN even if the ACK has not arrived yet — otherwise the board stays in
+        // YModem mode and silently swallows every later command.
+        ct.ThrowIfCancellationRequested();
+        onEngaged();
         await SendFrameWithRetryAsync(channel, 0, payload, payload.Length, HeaderReplyWindow, ct)
             .ConfigureAwait(false);
-        onAccepted();
 
         // Packet 0 is acknowledged with ACK followed by 'C' (receiver is ready).
         // Consume the 'C' or it would be read as the reply to the first data packet.
@@ -207,7 +213,13 @@ public static class YModemSender
     private static async Task<int> SendAndAwaitAsync(
         IGrblByteChannel channel, byte[] bytes, TimeSpan window, CancellationToken ct)
     {
-        await channel.WriteAsync(bytes, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        // Write the frame whole. A cancellation in the middle of a frame would
+        // leave the receiver mid-packet, where the abort CAN pair is swallowed as
+        // payload; the frame is a few KB, so let it complete and check the caller's
+        // token at the next frame boundary.
+        using var write = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await channel.WriteAsync(bytes, write.Token).ConfigureAwait(false);
         return await channel.ReadByteAsync(window, ct).ConfigureAwait(false);
     }
 
@@ -230,6 +242,9 @@ public static class YModemSender
             // next packet with its stream detached (the board stops answering).
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
             await channel.WriteAsync(new byte[] { CAN, CAN }, cts.Token).ConfigureAwait(false);
+            // Let the receiver consume both CANs and restore its command stream
+            // before the caller's next byte (the post-transfer '?' poll) arrives.
+            await Task.Delay(TimeSpan.FromMilliseconds(200), CancellationToken.None).ConfigureAwait(false);
         }
         catch
         {

@@ -753,6 +753,33 @@ public class SdCardViewModelTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task A_same_named_file_in_another_folder_does_not_prompt_for_overwrite()
+    {
+        var directory = TempDirectory();
+        var path = Path.Combine(directory, "job.nc");
+        await File.WriteAllTextAsync(path, "G0 X1\n", TestContext.Current.CancellationToken);
+        var dialogs = new FakeFileDialogs { OpenPath = path };
+        var (grbl, _, _, _, vm) = Make(dialogs);
+        grbl.Responder = command => command switch
+        {
+            "$FI" => new GrblExchangeResult(["[FS:FatFs@/ size 3.72 GB, free 2.10 GB]"], "ok"),
+            "$PWD" => new GrblExchangeResult(["[CWD:/]"], "ok"),
+            // Flat listing: the only job.nc lives under /sub, while the cwd is /.
+            "$F" or "$F+" => new GrblExchangeResult(["[FILE:/sub/job.nc|SIZE:5]"], "ok"),
+            _ => null,
+        };
+        await vm.RefreshAsync();
+
+        vm.UploadCommand.Execute(null);
+
+        // No prompt: the upload starts (and then fails on the stub transport, which
+        // is fine — the overwrite question is what this test is about).
+        await WaitUntil(() => grbl.ByteChannelsOpened == 1);
+        Assert.False(vm.IsUploadConfirmVisible);
+        Directory.Delete(directory, recursive: true);
+    }
+
     private static async Task WaitUntil(Func<bool> condition, int timeoutMs = 3000)
     {
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);

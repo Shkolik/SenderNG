@@ -421,7 +421,7 @@ public class JogViewModel : ViewModelBase
     /// live (upstream OR-s its jogging state in the same way) so the release/cancel
     /// path is never gated away.
     /// </summary>
-    public bool CanJog => (!IsJobRunning || ContinuousActive) && !_grbl.IsControllerJobActive;
+    public bool CanJog => (!IsJobRunning || ContinuousActive) && _lastSdFile is null;
 
     private void OnProgramPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {

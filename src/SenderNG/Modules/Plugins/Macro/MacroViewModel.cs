@@ -153,12 +153,13 @@ public class MacroViewModel : ViewModelBase
     }
 
     private bool _machineBusy;
+    private bool _controllerJob;
 
     /// <summary>True while the controller reports motion or a hold (Run/Hold/Door/Jog/Home).</summary>
     public bool IsMachineBusy => _machineBusy;
 
     /// <summary>Every macro run path is gated on this: no macros while metal is moving.</summary>
-    public bool CanRunMacros => !IsJobRunning && !IsMachineBusy;
+    public bool CanRunMacros => !IsJobRunning && !IsMachineBusy && !_controllerJob;
 
     private MacroItem? _selectedMacro;
     public MacroItem? SelectedMacro
@@ -247,10 +248,12 @@ public class MacroViewModel : ViewModelBase
             return;
 
         var busy = IsBlockedStatus(state.Status);
-        if (busy == _machineBusy)
+        var job = state.SdStreamFile is not null;
+        if (busy == _machineBusy && job == _controllerJob)
             return;
 
         _machineBusy = busy;
+        _controllerJob = job;
         OnPropertyChanged(nameof(IsMachineBusy));
         OnPropertyChanged(nameof(CanRunMacros));
         RunCommand.RaiseCanExecuteChanged();

@@ -151,6 +151,10 @@ internal sealed class ScriptedByteChannel : IGrblByteChannel
 
     public List<byte> Written { get; } = [];
 
+    /// <summary>When set, a read with no queued reply waits on this gate (to model
+    /// the receiver taking its time to answer the header).</summary>
+    public TaskCompletionSource<bool>? ReadGate { get; set; }
+
     public void EnqueueReply(params int[] bytes)
     {
         foreach (var value in bytes)
@@ -164,10 +168,12 @@ internal sealed class ScriptedByteChannel : IGrblByteChannel
         return Task.CompletedTask;
     }
 
-    public Task<int> ReadByteAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
+    public async Task<int> ReadByteAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_replies.Count > 0 ? _replies.Dequeue() : -1);
+        if (_replies.Count == 0 && ReadGate is not null)
+            await ReadGate.Task.WaitAsync(cancellationToken);
+        return _replies.Count > 0 ? _replies.Dequeue() : -1;
     }
 
     public void DiscardInput() { }

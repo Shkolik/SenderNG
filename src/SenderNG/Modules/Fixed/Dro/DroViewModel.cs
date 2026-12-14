@@ -92,6 +92,10 @@ public sealed class AxisPosition : ViewModelBase
 
 public class DroViewModel : ViewModelBase
 {
+    private bool _controllerJob;
+
+    /// <summary>Zeroing sets the work offset (G10); refused while an SD job streams.</summary>
+    public bool CanZero => _grbl.IsConnected && !_controllerJob;
     private readonly IGrblService _grbl;
     private readonly IMachineKinematicsProvider? _kinematics;
     private string _status = string.Empty;
@@ -215,6 +219,13 @@ public class DroViewModel : ViewModelBase
     {
         if (state is null)
             return;
+
+        var job = state.SdStreamFile is not null;
+        if (job != _controllerJob)
+        {
+            _controllerJob = job;
+            OnPropertyChanged(nameof(CanZero));
+        }
 
         // One row per axis the CONTROLLER reports (invariant 10: an axis the profile
         // does not declare is still shown), labelled with the board's own letter and

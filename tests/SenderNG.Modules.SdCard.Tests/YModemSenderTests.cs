@@ -237,6 +237,28 @@ public class YModemSenderTests
     }
 
     [Fact]
+    public async Task A_cancel_while_waiting_for_the_header_reply_still_signals_can_can()
+    {
+        // The header's first SOH already put the receiver into YModem mode: if the
+        // host gives up before the ACK arrives it must still send CAN, or the board
+        // stays waiting for packet 0 and ignores every later command.
+        using var cts = new CancellationTokenSource();
+        using var content = new MemoryStream(new byte[300]);
+        var channel = new ScriptedByteChannel { ReadGate = new TaskCompletionSource<bool>() };
+
+        var upload = YModemSender.UploadAsync(channel, "slow.nc", content, content.Length, null, cts.Token);
+        for (var i = 0; i < 500 && channel.Written.Count < 133; i++)
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        Assert.Equal(133, channel.Written.Count);
+
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => upload);
+
+        Assert.Equal(CAN, channel.Written[^2]);
+        Assert.Equal(CAN, channel.Written[^1]);
+    }
+
+    [Fact]
     public async Task Missing_replies_exhaust_the_retries()
     {
         using var content = new MemoryStream(new byte[100]);
@@ -246,9 +268,10 @@ public class YModemSenderTests
             YModemSender.UploadAsync(channel, "silent.nc", content, content.Length, null,
                 TestContext.Current.CancellationToken));
 
-        // Header retried ten times; no CAN pair — the receiver never accepted the
-        // header and may already have timed out, with its stream back in command mode.
-        Assert.Equal(133 * 10, channel.Written.Count);
-        Assert.False(channel.Written[^1] == CAN && channel.Written[^2] == CAN);
+        // Header retried ten times; the receiver was already engaged by the first
+        // SOH, so the abort CAN pair follows to release its stream.
+        Assert.Equal((133 * 10) + 2, channel.Written.Count);
+        Assert.Equal(CAN, channel.Written[^2]);
+        Assert.Equal(CAN, channel.Written[^1]);
     }
 }
