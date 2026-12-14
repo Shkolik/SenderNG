@@ -129,6 +129,19 @@ public class SdCardClientTests
     }
 
     [Fact]
+    public async Task Dump_drops_the_final_empty_line_the_firmware_adds_at_eof()
+    {
+        var (grbl, _, client) = Make();
+        grbl.Responder = command => command == "$F<=/job.nc"
+            ? new GrblExchangeResult(["G0 X1", "M2", ""], "ok")
+            : null;
+
+        var text = await client.ReadFileTextAsync("/job.nc", ct: Ct);
+
+        Assert.Equal("G0 X1\nM2\n", text);
+    }
+
+    [Fact]
     public async Task Delete_sends_the_unlink_command_with_the_path()
     {
         var (grbl, _, client) = Make();

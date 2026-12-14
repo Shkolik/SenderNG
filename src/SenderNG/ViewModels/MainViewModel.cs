@@ -265,10 +265,16 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
                 ? IsMachineState("Hold") // observed handler job: resume only
                 : SessionPaused || (HasProgram && !SessionActive)
                     || (!HasProgram && (IsMachineState("Run") || IsMachineState("Hold")))));
+        // A file job reports Idle between blocks, so the cycle bar keys off the
+        // job indicator (SdStreamFile), not the status word: hold applies until
+        // the controller reports Hold, stop applies for the whole job.
         FeedHoldCommand = new DelegateCommand(_ => FeedHold(),
-            _ => (SessionActive && !SessionPaused) || (_program?.IsRunning != true && IsMachineState("Run")));
+            _ => (SessionActive && !SessionPaused)
+                || (_program?.IsRunning != true && IsMachineState("Run"))
+                || (IsControllerJobActive && !IsMachineState("Hold")));
         StopCommand = new DelegateCommand(_ => StopMachine(),
-            _ => IsMachineState("Hold") || IsMachineState("Run") || SessionActive);
+            _ => IsMachineState("Hold") || IsMachineState("Run") || SessionActive
+                || IsControllerJobActive);
         RewindCommand = new DelegateCommand(_ => Rewind(),
             _ => HasProgram && !SessionActive && !IsControllerJobActive);
 
@@ -2076,10 +2082,11 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     {
         if (IsControllerJobActive)
         {
-            // A controlled stop (0x19) cancels motion but the plugin keeps feeding
-            // the file once the state is Idle again, so only a reset ends an
-            // observed job. Bench test T1 confirms this on a real board.
-            SendRealtime(GrblRealtime.Reset, "Stop controller job");
+            // A controlled stop (0x19) aborts the stream and closes the file: the
+            // controller lands in Idle with the job over and no reset — position,
+            // settings and the connection survive. Verified on SDCARD v1.30 over
+            // the network (bench T1); a reset is no longer needed here.
+            SendRealtime(GrblRealtime.Stop, "Stop controller job");
             return;
         }
         // Parked at a tool change the card owns the stop: a soft stop ends the run and

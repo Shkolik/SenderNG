@@ -130,7 +130,21 @@ public class MainViewModelControllerJobTests
     }
 
     [Fact]
-    public void Stop_sends_a_reset_not_a_controlled_stop()
+    public void Stop_and_hold_stay_available_while_the_job_reports_idle()
+    {
+        // grblHAL reports Idle between the blocks of a file job, with SD: still
+        // present — the cycle bar must key off the job, not the status word.
+        var (grbl, vm, _) = Make();
+        StartControllerJob(grbl, status: "Idle");
+
+        Assert.True(vm.IsControllerJobActive);
+        Assert.True(vm.StopCommand.CanExecute(null));
+        Assert.True(vm.FeedHoldCommand.CanExecute(null));
+        Assert.False(vm.CycleStartCommand.CanExecute(null)); // not held: nothing to resume
+    }
+
+    [Fact]
+    public void Stop_sends_a_controlled_stop_during_a_controller_job()
     {
         var (grbl, vm, _) = Make();
         StartControllerJob(grbl);
@@ -139,8 +153,10 @@ public class MainViewModelControllerJobTests
         Assert.True(vm.StopCommand.CanExecute(null));
         vm.StopCommand.Execute(null);
 
-        Assert.Contains(GrblRealtime.Reset, grbl.Realtime);
-        Assert.DoesNotContain(GrblRealtime.Stop, grbl.Realtime);
+        // Bench T1: 0x19 aborts the stream and closes the file on grblHAL — no
+        // reset needed, so the machine keeps its position and settings.
+        Assert.Contains(GrblRealtime.Stop, grbl.Realtime);
+        Assert.DoesNotContain(GrblRealtime.Reset, grbl.Realtime);
     }
 
     [Fact]

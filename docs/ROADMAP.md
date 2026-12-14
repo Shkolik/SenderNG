@@ -32,7 +32,8 @@ dumps the file through the normal program-load gate and the operator presses
 Start. A job started from the machine's screen (or by an `$F=` typed into MDI)
 is **observed**: grblHAL silently drops non-realtime host bytes while it
 streams, so the shell gates sends, shows the file/progress in a cycle-bar
-indicator, and only hold/resume/stop (reset) reach the controller.
+indicator, and only hold/resume/stop (0x19 controlled stop — bench-verified) reach the
+controller.
 
 Core gaps this closed: `[NEWOPT:]` file-system tokens
 (`SD`/`FS`/`YM`/`FTP`), the `|SD:<pct>,<file>` status field, a poll-preserving

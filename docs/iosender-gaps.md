@@ -389,7 +389,7 @@ Explicitly deferred per `docs/ROADMAP.md`. Tick when deliberately started.
   "download to run" (loads into the Program tab; the operator starts it, so the
   sender keeps owning the cycle). Controller-started jobs are observed, not
   fought: the cycle-bar indicator shows the file/progress and only hold, resume
-  and stop (reset) reach the machine.
+  and stop (0x19, bench-verified to abort the stream and close the file) reach the machine.
 - [ ] **Camera** (`CNC Controls Camera`, AForge/V4L2) + Camera menu.
 - [ ] **THC monitor / PID log** (`THCMonitorControl`, `PIDLogView`).
 - [ ] **Trinamic view** (`TrinamicView`).

@@ -246,10 +246,19 @@ public sealed class SdCardClient : IDisposable
         var reply = await ExchangeAsync(SdCardProtocol.DumpPrefix + path, ct, quiet: true).ConfigureAwait(false);
         ThrowOnError(reply);
 
+        // The firmware terminates every line with an EOL and appends one at EOF,
+        // so a file ending with a newline arrives as a final empty line. Drop
+        // exactly that one: a genuine trailing blank line (two newlines) keeps
+        // its own empty line, and a file without a final newline has none.
+        var count = reply.Lines.Count;
+        if (count > 0 && reply.Lines[count - 1].Length == 0)
+            count--;
+
         var text = new StringBuilder();
         long bytes = 0, reported = 0;
-        foreach (var line in reply.Lines)
+        for (var i = 0; i < count; i++)
         {
+            var line = reply.Lines[i];
             text.Append(line).Append('\n');
             bytes += line.Length + 1;
             if (progress is not null && bytes - reported >= ProgressChunkBytes)
