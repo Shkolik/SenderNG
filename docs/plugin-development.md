@@ -463,8 +463,9 @@ app assembly:
   host raises property changes on bound state and may show the tool-change prompt). It adds no
   recent-file entry and does not start a run.
 - **Observer mode** — while the controller streams its own file (`MachineState.SdStreamFile`
-  non-null) grblHAL drops non-realtime input, so `SendAsync` refuses and only realtime bytes
-  (hold/resume/stop) reach the controller. Gate on the SD field, not the status word: the
+  non-null, mirrored by `IGrblService.IsControllerJobActive`) grblHAL drops non-realtime input,
+  so `SendAsync`/`ExchangeAsync` refuse and only realtime bytes
+  (hold/resume/stop) reach the controller. Gate UI on the SD field, not the status word: the
   controller reports `Idle` between blocks.
 
 ## 7. Testing your plugin

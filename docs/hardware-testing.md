@@ -83,6 +83,10 @@ Round 2 (same board/card, `SENDERNG_HW_TCP` pointing at the bench endpoint):
   `$70` still includes Websocket (writing the stale `15` is rejected with `error:52` because the
   HTTP/FTP bits are not compiled in) and power-cycle.
 
+Re-verified after the review hardening (2026-12-14): all seven tests passed over both Telnet and
+WebSocket again, including the cancelled-dump drain, the abort with the receiver-state-aware
+CAN rule, the folder test restoring the original `$650`, and the job stop.
+
 Still unverified on hardware: card-full upload, connect while a job is already running, and a job
 started from the machine's own screen (the bench used `$F=` from the host).
 

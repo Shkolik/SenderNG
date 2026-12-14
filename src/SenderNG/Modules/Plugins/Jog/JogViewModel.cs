@@ -69,6 +69,7 @@ public class JogViewModel : ViewModelBase
     // reported axis count change (see ResolveKinematics).
     private MachineKinematics _kinematics = null!;
     private bool _suppressReload;
+    private string? _lastSdFile;
     private SenderNG.Core.Services.HotkeyService? _subscribedHotkeys;
 
     public JogViewModel(IGrblService grbl, SettingsService settingsService, CNC.Core.GrblInfoState? info = null,
@@ -420,7 +421,7 @@ public class JogViewModel : ViewModelBase
     /// live (upstream OR-s its jogging state in the same way) so the release/cancel
     /// path is never gated away.
     /// </summary>
-    public bool CanJog => !IsJobRunning || ContinuousActive;
+    public bool CanJog => (!IsJobRunning || ContinuousActive) && !_grbl.IsControllerJobActive;
 
     private void OnProgramPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
@@ -791,6 +792,12 @@ public class JogViewModel : ViewModelBase
             return;
 
         _lastState = state;
+        if (!string.Equals(_lastSdFile, state.SdStreamFile, StringComparison.Ordinal))
+        {
+            _lastSdFile = state.SdStreamFile;
+            OnPropertyChanged(nameof(CanJog));
+            JogCommand.RaiseCanExecuteChanged();
+        }
         OnPropertyChanged(nameof(ContinuousAvailable));   // before the early-return below
         // Letters ride along with the count: the handshake pushes the [AXS:]
         // letters right before the first state report, and a reconnect to a

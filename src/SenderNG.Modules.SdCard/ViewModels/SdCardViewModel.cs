@@ -199,6 +199,8 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(UploadPromptText));
         OnPropertyChanged(nameof(DeletePromptText));
         OnPropertyChanged(nameof(FreeSpaceText));
+        if (_stateRenderer is not null)
+            StateText = _stateRenderer();
     }
 
     /// <summary>Empty-state / error / result line; hidden when empty.</summary>
@@ -422,6 +424,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
             if (!ReferenceEquals(_selectedFile, null) && !Files.Contains(_selectedFile))
                 SelectedFile = null;
 
+            _stateRenderer = null;
             StateText = entries.Count == 0
                 ? LocText.Resolve("module.sdcard.empty", "No files on the controller's storage.")
                 : !_hierarchicalListing
@@ -452,7 +455,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
                 var text = await _client.ReadFileTextAsync(file.Path, progress, ct, file.Size)
                     .ConfigureAwait(false);
                 await File.WriteAllTextAsync(target, text, ct).ConfigureAwait(false);
-                SetState(LocText.Format("module.sdcard.saved", "Saved {0}.", file.Name));
+                SetState(() => LocText.Format("module.sdcard.saved", "Saved {0}.", file.Name));
             });
     }
 
@@ -470,7 +473,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
                 var loaded = await _client
                     .LoadToRunAsync(file.Path, file.Name, progress, ct, file.Size)
                     .ConfigureAwait(false);
-                SetState(loaded
+                SetState(() => loaded
                     ? LocText.Format("module.sdcard.loadedToRun",
                         "Loaded {0} — press Start to run.", file.Name)
                     : LocText.Resolve("module.sdcard.loadCancelled",
@@ -510,7 +513,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
 
     private bool CanCreateFolder() =>
         !_operationInFlight && _grbl.IsConnected && _client.IsSupported && _client.IsMachineReady &&
-        _hierarchicalListing;
+        _hierarchicalListing && _client.CanManageFolders;
 
     private void BeginNewFolder()
     {
@@ -532,7 +535,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         var name = NewFolderName.Trim();
         if (name is "." or ".." || !SdCardProtocol.IsValidUploadName(name))
         {
-            SetState(LocText.Resolve("module.sdcard.invalidFolderName",
+            SetState(() => LocText.Resolve("module.sdcard.invalidFolderName",
                 "Folder names are limited to 40 ASCII characters and cannot contain ? ~ ! | : / \\."));
             return;
         }
@@ -551,18 +554,18 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
                 }
                 catch (SdCardCommandException ex) when (ex.ErrorCode == 3)
                 {
-                    SetState(LocText.Resolve("module.sdcard.err.folderUnsupported",
+                    SetState(() => LocText.Resolve("module.sdcard.err.folderUnsupported",
                         "This controller build does not support folder commands."));
                     return;
                 }
                 catch (SdCardCommandException ex) when (ex.ErrorCode == 84)
                 {
-                    SetState(LocText.Resolve("module.sdcard.err.createFolder",
+                    SetState(() => LocText.Resolve("module.sdcard.err.createFolder",
                         "The folder could not be created."));
                     return;
                 }
                 await RefreshCoreAsync(ct).ConfigureAwait(false);
-                SetState(LocText.Format("module.sdcard.folderCreated", "Created folder {0}.", name));
+                SetState(() => LocText.Format("module.sdcard.folderCreated", "Created folder {0}.", name));
             });
     }
 
@@ -572,7 +575,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
     {
         if (_fileDialogs is null)
         {
-            SetState(LocText.Resolve("module.sdcard.uploadNoDialog",
+            SetState(() => LocText.Resolve("module.sdcard.uploadNoDialog",
                 "Upload: no file dialog service available."));
             return;
         }
@@ -596,7 +599,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         var name = Path.GetFileName(path);
         if (!SdCardProtocol.IsValidUploadName(name))
         {
-            SetState(LocText.Format("module.sdcard.uploadInvalidName",
+            SetState(() => LocText.Format("module.sdcard.uploadInvalidName",
                 "{0} cannot be written to the controller: names are limited to 40 ASCII characters and cannot contain ? ~ ! | : / \\.",
                 name));
             return;
@@ -697,7 +700,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
 
                 // A file outside the firmware's CNC whitelist exists on the card but
                 // the filtered listing hides it — say so instead of looking failed.
-                SetState(!_showAllFiles && !SdCardProtocol.IsListedFileType(name)
+                SetState(() => !_showAllFiles && !SdCardProtocol.IsListedFileType(name)
                     ? LocText.Format("module.sdcard.uploadedHidden",
                         "Uploaded {0}. The filtered list hides its file type — enable \"Show all file types\" to see it.",
                         name)
@@ -769,18 +772,18 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
                 catch (SdCardCommandException ex) when (isDirectory && ex.ErrorCode == 89)
                 {
                     // $FRD on a non-empty folder answers with the generic delete error.
-                    SetState(LocText.Resolve("module.sdcard.err.deleteFolder",
+                    SetState(() => LocText.Resolve("module.sdcard.err.deleteFolder",
                         "The folder could not be removed — it must be empty."));
                     return;
                 }
                 catch (SdCardCommandException ex) when (isDirectory && ex.ErrorCode == 3)
                 {
-                    SetState(LocText.Resolve("module.sdcard.err.folderUnsupported",
+                    SetState(() => LocText.Resolve("module.sdcard.err.folderUnsupported",
                         "This controller build does not support folder commands."));
                     return;
                 }
                 await RefreshCoreAsync(ct).ConfigureAwait(false);
-                SetState(LocText.Format("module.sdcard.deleted", "Deleted {0}.", file.Name));
+                SetState(() => LocText.Format("module.sdcard.deleted", "Deleted {0}.", file.Name));
             });
     }
 
@@ -798,7 +801,9 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         !_operationInFlight && _grbl.IsConnected && _client.IsSupported && _client.IsMachineReady;
 
     private bool CanDownload() =>
-        !_operationInFlight && _client.IsMachineReady && _selectedFile is { IsDirectory: false, IsUnusable: false };
+        !_operationInFlight && _client.IsMachineReady &&
+        _selectedFile is { IsDirectory: false, IsUnusable: false } file &&
+        !SdCardProtocol.IsBinaryFile(file.Name);
 
     private bool CanUpload() =>
         !_operationInFlight && _client.IsMachineReady && _client.CanUpload;
@@ -807,7 +812,9 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         !_operationInFlight && _client.IsMachineReady && _selectedFile is { IsRunnable: true };
 
     private bool CanDelete() =>
-        !_operationInFlight && _client.IsMachineReady && _selectedFile is { IsParent: false, IsUnusable: false };
+        !_operationInFlight && _client.IsMachineReady &&
+        _selectedFile is { IsParent: false, IsUnusable: false } file &&
+        (!file.IsDirectory || _client.CanManageFolders);
 
     private bool CanConfirmDelete() => CanDelete() && _pendingDelete is not null;
 
@@ -867,7 +874,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         }
         catch (OperationCanceledException)
         {
-            SetState(LocText.Resolve("module.sdcard.cancelled", "Cancelled."));
+            SetState(() => LocText.Resolve("module.sdcard.cancelled", "Cancelled."));
         }
         catch (Exception ex)
         {
@@ -901,24 +908,24 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
     {
         if (!_grbl.IsConnected)
         {
-            SetState(LocText.Resolve("module.sdcard.notConnected", "Not connected."));
+            SetState(() => LocText.Resolve("module.sdcard.notConnected", "Not connected."));
             return;
         }
         if (!_grbl.Capabilities.IsKnown)
         {
-            SetState(LocText.Resolve("module.sdcard.unknownController",
+            SetState(() => LocText.Resolve("module.sdcard.unknownController",
                 "The controller has not identified itself yet — reconnect to read its capabilities."));
             return;
         }
         if (!_client.IsSupported)
         {
-            SetState(LocText.Resolve("module.sdcard.notSupported",
+            SetState(() => LocText.Resolve("module.sdcard.notSupported",
                 "SD card not supported by controller."));
             return;
         }
         if (!_client.IsMachineReady)
         {
-            SetState(LocText.Resolve("module.sdcard.busy",
+            SetState(() => LocText.Resolve("module.sdcard.busy",
                 "The controller is busy — file operations need an idle machine."));
             return;
         }
@@ -1027,7 +1034,21 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         RaiseCommandStates();
     }
 
-    private void SetState(string text) => UiThread.Post(() => StateText = text);
+    private Func<string>? _stateRenderer;
+
+    private void SetState(string text)
+    {
+        _stateRenderer = null;
+        UiThread.Post(() => StateText = text);
+    }
+
+    /// <summary>Stores a renderer instead of a string so the message re-translates
+    /// when the language changes (a raw string is one-shot).</summary>
+    private void SetState(Func<string> render)
+    {
+        _stateRenderer = render;
+        UiThread.Post(() => StateText = render());
+    }
 
     // ---- INotifyPropertyChanged -----------------------------------------
 

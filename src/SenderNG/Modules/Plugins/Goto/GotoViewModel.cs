@@ -88,6 +88,7 @@ public sealed class GotoViewModel : ViewModelBase
     private bool _isHomed;
     private int _availableAxes = 3;
     private string _status = string.Empty;
+    private string? _lastSdFile;
 
     public GotoViewModel(IGrblService grbl, CNC.Core.GrblInfoState? info = null,
         ProgramViewModel? program = null)
@@ -141,7 +142,7 @@ public sealed class GotoViewModel : ViewModelBase
     /// Goto panel from <c>IsJobRunning</c> (<c>GotoBaseControl.xaml</c>), and
     /// recording "home" from a moving machine would store the wrong reference.
     /// </summary>
-    public bool CanOperate => IsHomed && !IsJobRunning;
+    public bool CanOperate => IsHomed && !IsJobRunning && !_grbl.IsControllerJobActive;
 
     public ObservableCollection<GotoAxisRow> GotoAxes { get; } = new();
 
@@ -173,6 +174,16 @@ public sealed class GotoViewModel : ViewModelBase
     {
         if (state is null)
             return;
+        if (!string.Equals(_lastSdFile, state.SdStreamFile, StringComparison.Ordinal))
+        {
+            _lastSdFile = state.SdStreamFile;
+            OnPropertyChanged(nameof(CanOperate));
+            GotoHomeCommand.RaiseCanExecuteChanged();
+            GotoG30Command.RaiseCanExecuteChanged();
+            SetHomeCommand.RaiseCanExecuteChanged();
+            SetG30Command.RaiseCanExecuteChanged();
+            GoCommand.RaiseCanExecuteChanged();
+        }
         IsHomed = state.IsHomed;
         var available = Math.Clamp(state.NumAxes, 1, _info.AxisLetters.Length);
         if (available != _availableAxes)

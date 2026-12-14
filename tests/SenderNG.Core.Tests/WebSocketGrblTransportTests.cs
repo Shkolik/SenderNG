@@ -43,6 +43,39 @@ namespace SenderNG.Core.Tests;
 public class WebSocketGrblTransportTests
 {
     [Fact]
+    public async Task Raw_bytes_roundtrip_over_the_websocket()
+    {
+        await using var server = FakeGrblWebSocketServer.Start();
+        using var transport = new WebSocketGrblTransport();
+        await transport.OpenAsync($"ws://127.0.0.1:{server.Port}", 0);
+
+        var payload = new byte[] { 0x01, 0x00, 0xFF, 0x04 };
+        await transport.WriteAsync(payload, CancellationToken.None);
+        Assert.Equal(payload, await server.ReadMessageAsync());
+
+        await server.SendRawAsync(new byte[] { 0x06, 0x18 }, binary: true);
+        Assert.Equal(0x06, await transport.ReadByteAsync(TimeSpan.FromSeconds(2)));
+        Assert.Equal(0x18, await transport.ReadByteAsync(TimeSpan.FromSeconds(2)));
+        Assert.Equal(-1, await transport.ReadByteAsync(TimeSpan.FromMilliseconds(100)));
+    }
+
+    [Fact]
+    public async Task A_utf8_character_split_across_frames_decodes_correctly()
+    {
+        await using var server = FakeGrblWebSocketServer.Start();
+        using var transport = new WebSocketGrblTransport();
+        await transport.OpenAsync($"ws://127.0.0.1:{server.Port}", 0);
+
+        var bytes = Encoding.UTF8.GetBytes("ok \u00E9\u20AC\n");
+        // Binary frames (text frames must be valid UTF-8 each) cut inside the
+        // two-byte 'é' so one frame ends mid-character.
+        await server.SendRawAsync(bytes[..4], binary: true);
+        await server.SendRawAsync(bytes[4..], binary: true);
+
+        Assert.Equal("ok \u00E9\u20AC", await transport.ReadLineAsync(CancellationToken.None));
+    }
+
+    [Fact]
     public async Task Lines_and_realtime_bytes_roundtrip_over_a_websocket()
     {
         await using var server = FakeGrblWebSocketServer.Start();

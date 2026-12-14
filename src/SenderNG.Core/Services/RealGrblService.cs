@@ -106,6 +106,9 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
 
     public bool IsConnected { get; private set; }
 
+    /// <summary>The controller reports an SD file stream (see MachineState.SdStreamFile).</summary>
+    public bool IsControllerJobActive => _subject.Value.SdStreamFile is not null;
+
     /// <summary>Identity of the current connection (serial port or network
     /// endpoint) — readable endpoint for status text. Kept from the last connect
     /// so a reconnect to the same port reports the same endpoint.</summary>

@@ -50,6 +50,13 @@ payload). See `docs/hardware-testing.md`. Limits: the listing protocol carries n
 (no date column/sort), folders are deleted only when empty, FTP transfer and `$FU` unmount are
 out of scope, and the card is fixed storage (no card-detect on this driver).
 
+**Hardened after review (2026-12-14):** CAN is sent only while the receiver is inside a YModem
+transfer, bulk dumps are size-bracketed and drain with a sliding deadline, single-line sends no
+longer stall behind a cancelled exchange, the byte channel is fail-closed and session-tagged,
+folder commands are build-gated and driven by a `$650` checkbox, unusable names cannot be
+deleted, binary files are not offered for download/run, downloads/uploads clean up their
+zero-length stubs, and the seven-test bench suite passes again over Telnet and WebSocket.
+
 ## Controller capability detection (grbl handshake) — DONE
 
 **Resolved (P0, WS-B):** the connect-time `$I` handshake is implemented and the

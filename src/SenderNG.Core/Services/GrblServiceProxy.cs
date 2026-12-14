@@ -105,6 +105,8 @@ public class GrblServiceProxy : IGrblService, IGrblSettingsProvider
 
     public bool IsConnected => _inner.IsConnected;
 
+    public bool IsControllerJobActive => _inner.IsControllerJobActive;
+
     public string ConnectionId => _inner.ConnectionId;
 
     public string ControllerKey => _inner.ControllerKey;

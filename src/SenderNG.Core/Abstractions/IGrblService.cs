@@ -41,6 +41,14 @@ public interface IGrblService
     bool IsConnected { get; }
 
     /// <summary>
+    /// True while the controller streams a file from its own storage (observer
+    /// mode). Commands are refused then; UI that gates on "idle" should also
+    /// check this, because the job reports Idle between blocks. Lightweight test
+    /// doubles need not override it.
+    /// </summary>
+    bool IsControllerJobActive => false;
+
+    /// <summary>
     /// Raised whenever the connection state changes (connect / disconnect / inner
     /// swap through the proxy). Default no-op keeps lightweight test doubles
     /// compiling while services that track connection state opt in.

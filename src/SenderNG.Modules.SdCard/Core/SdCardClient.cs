@@ -98,6 +98,10 @@ public sealed class SdCardClient : IDisposable
     public bool CanUpload =>
         IsSupported && _grbl.Capabilities.HasYModemUpload;
 
+    /// <summary>True when the controller's FS-stream build has the folder commands.</summary>
+    public bool CanManageFolders =>
+        IsSupported && _grbl.Capabilities.Build >= SdCardProtocol.FolderCommandsBuild;
+
     /// <summary>File operations are only safe on an idle machine with no
     /// controller-driven job in progress.</summary>
     public bool IsMachineReady =>

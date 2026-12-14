@@ -66,6 +66,9 @@ public sealed class WebSocketGrblTransport : IGrblByteTransport, IPortPresenceCh
 {
     private ClientWebSocket? _socket;
     private readonly SerialLineBuffer _line = new();
+    // Incremental so a multi-byte UTF-8 character split across two socket frames
+    // decodes correctly instead of turning into replacement characters.
+    private readonly System.Text.Decoder _decoder = Encoding.UTF8.GetDecoder();
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private Channel<byte>? _incoming;
     private CancellationTokenSource? _pumpCts;
@@ -131,11 +134,14 @@ public sealed class WebSocketGrblTransport : IGrblByteTransport, IPortPresenceCh
         _socket = socket;
 
         // One pump owns the socket's read side and feeds the shared byte stream.
-        var incoming = Channel.CreateUnbounded<byte>(new UnboundedChannelOptions
+        // Bounded so a stalled reader applies backpressure to the socket instead of
+        // growing memory without limit (the pump awaits a free slot).
+        var incoming = Channel.CreateBounded<byte>(new BoundedChannelOptions(64 * 1024)
         {
             SingleWriter = true,
             SingleReader = false,
             AllowSynchronousContinuations = false,
+            FullMode = BoundedChannelFullMode.Wait,
         });
         _incoming = incoming;
         var pumpCts = new CancellationTokenSource();
@@ -250,6 +256,7 @@ public sealed class WebSocketGrblTransport : IGrblByteTransport, IPortPresenceCh
     public void DiscardInput()
     {
         _line.Clear();
+        _decoder.Reset();
         if (_incoming is { } incoming)
         {
             while (incoming.Reader.TryRead(out _))
@@ -292,7 +299,7 @@ public sealed class WebSocketGrblTransport : IGrblByteTransport, IPortPresenceCh
                     break;
 
                 for (var i = 0; i < result.Count; i++)
-                    writer.TryWrite(buffer[i]);
+                    await writer.WriteAsync(buffer[i], ct).ConfigureAwait(false);
             }
         }
         catch
@@ -327,7 +334,12 @@ public sealed class WebSocketGrblTransport : IGrblByteTransport, IPortPresenceCh
                     bytes.Add(b);
 
                 if (bytes.Count > 0)
-                    _line.Append(Encoding.UTF8.GetString(bytes.ToArray()));
+                {
+                    var chars = new char[Encoding.UTF8.GetMaxCharCount(bytes.Count)];
+                    var decoded = _decoder.GetChars(bytes.ToArray(), 0, bytes.Count, chars, 0);
+                    if (decoded > 0)
+                        _line.Append(new string(chars, 0, decoded));
+                }
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

@@ -689,6 +689,70 @@ public class SdCardViewModelTests : IDisposable
         Assert.DoesNotContain(grbl.Sent, command => command.StartsWith("$FMD=", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task Folder_commands_are_offered_only_on_a_build_that_has_them()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Capabilities = grbl.Capabilities with { Build = 20250101 };
+        grbl.Responder = Storage(["[FILE:/sub|SIZE:-1]", "[FILE:/job.nc|SIZE:1]"]);
+        await vm.RefreshAsync();
+
+        Assert.False(vm.NewFolderCommand.CanExecute(null));
+        vm.SelectedFile = vm.Files.Single(entry => entry.IsDirectory);
+        Assert.False(vm.DeleteCommand.CanExecute(null));
+        vm.SelectedFile = vm.Files.Single(entry => !entry.IsDirectory);
+        Assert.True(vm.DeleteCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task A_binary_file_is_not_offered_for_download_or_run()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Responder = Storage(["[FILE:/image.png|SIZE:100]", "[FILE:/job.nc|SIZE:1]"]);
+        await vm.RefreshAsync();
+
+        vm.SelectedFile = vm.Files.Single(entry => entry.Name == "image.png");
+        Assert.False(vm.DownloadCommand.CanExecute(null));
+        Assert.False(vm.DownloadToRunCommand.CanExecute(null));
+        Assert.True(vm.DeleteCommand.CanExecute(null));
+
+        vm.SelectedFile = vm.Files.Single(entry => entry.Name == "job.nc");
+        Assert.True(vm.DownloadCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task A_status_message_follows_a_locale_change()
+    {
+        const string en = """{"strings":{"module.sdcard.deleted":"Deleted {0}."}}""";
+        const string ru = """{"strings":{"module.sdcard.deleted":"Удалено {0}."}}""";
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Responder = Storage(["[FILE:/old.nc|SIZE:1]"]);
+        await vm.RefreshAsync();
+        var previous = LocalizationService.Current;
+
+        try
+        {
+            LocalizationService.Current = new LocalizationService(
+                new System.IO.MemoryStream(System.Text.Encoding.UTF8.GetBytes(en)), "en");
+            vm.SelectedFile = vm.Files[0];
+            vm.DeleteCommand.Execute(null);
+            vm.ConfirmDeleteCommand.Execute(null);
+            await WaitUntil(() => vm.StateText == "Deleted old.nc.");
+
+            LocalizationService.Current = new LocalizationService(
+                new System.IO.MemoryStream(System.Text.Encoding.UTF8.GetBytes(en)), "ru",
+                new System.IO.MemoryStream(System.Text.Encoding.UTF8.GetBytes(ru)));
+            vm.RefreshLocalization();
+
+            Assert.Equal("Удалено old.nc.", vm.StateText);
+        }
+        finally
+        {
+            LocalizationService.Current = previous;
+            vm.RefreshLocalization();
+        }
+    }
+
     private static async Task WaitUntil(Func<bool> condition, int timeoutMs = 3000)
     {
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);

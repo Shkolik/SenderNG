@@ -83,6 +83,29 @@ public static class SdCardProtocol
     /// <summary>The <c>[NEWOPT:]</c> build that introduced <c>$CWD=</c>.</summary>
     public const int ChangeDirectoryBuild = 20260311;
 
+    /// <summary>Folder commands (<c>$FMD=</c>/<c>$FRD=</c>) exist from this FS-stream revision.</summary>
+    public const int FolderCommandsBuild = 20260726;
+
+    /// <summary>Extensions whose bytes are not text: <c>$F&lt;=</c> is a text dump and would
+    /// corrupt them, so the module does not offer Download for these.</summary>
+    private static readonly string[] BinaryExtensions =
+    [
+        "bin", "dat", "hex", "elf", "svf", "img", "iso",
+        "png", "jpg", "jpeg", "gif", "bmp", "webp", "pdf",
+        "zip", "gz", "7z", "rar", "tar",
+        "wav", "mp3", "ogg", "exe", "dll", "so", "stl", "3mf", "obj",
+    ];
+
+    /// <summary>True when the name looks binary and must not be saved through the text dump.</summary>
+    public static bool IsBinaryFile(string name)
+    {
+        var dot = name.LastIndexOf('.');
+        if (dot < 0 || dot == name.Length - 1)
+            return false;
+        var extension = name[(dot + 1)..];
+        return BinaryExtensions.Any(e => e.Equals(extension, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>
     /// A reply terminator: grblHAL answers a command with <c>ok</c> or
     /// <c>error</c>/<c>error:NN</c>. Multi-line replies end with exactly one of

@@ -62,7 +62,9 @@ public sealed record SdCardEntry(string Path, string Name, long Size, bool IsUnu
 
     /// <summary>Runnable program row: a file the controller accepts, not a macro.</summary>
     public bool IsRunnable =>
-        !IsDirectory && !IsUnusable && !Name.EndsWith(".macro", StringComparison.OrdinalIgnoreCase);
+        !IsDirectory && !IsUnusable &&
+        !SdCardProtocol.IsBinaryFile(Name) &&
+        !Name.EndsWith(".macro", StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>

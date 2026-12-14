@@ -98,6 +98,47 @@ public class TcpGrblTransportTests
     }
 
     [Fact]
+    public async Task Raw_byte_mode_reads_and_writes_and_discards_input()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            using var transport = new TcpGrblTransport();
+            transport.Open($"127.0.0.1:{port}", 0);
+
+            var server = await listener.AcceptTcpClientAsync();
+            await using var serverStream = server.GetStream();
+
+            // Binary write (SOH/STX frames, NUL and 0xFF bytes).
+            var payload = new byte[] { 0x01, 0x00, 0xFF, 0x04 };
+            await transport.WriteAsync(payload, CancellationToken.None);
+            var buffer = new byte[16];
+            var read = await serverStream.ReadAsync(buffer);
+            Assert.Equal(payload, buffer[..read]);
+
+            // Reply bytes arrive in order.
+            await serverStream.WriteAsync(new byte[] { 0x06, 0x18 });
+            Assert.Equal(0x06, await transport.ReadByteAsync(TimeSpan.FromSeconds(2)));
+            Assert.Equal(0x18, await transport.ReadByteAsync(TimeSpan.FromSeconds(2)));
+
+            // A silent socket times out with -1 instead of hanging.
+            Assert.Equal(-1, await transport.ReadByteAsync(TimeSpan.FromMilliseconds(100)));
+
+            // DiscardInput drops bytes the reader would otherwise see.
+            await serverStream.WriteAsync(new byte[] { 0xAA, 0xBB });
+            await Task.Delay(100);
+            transport.DiscardInput();
+            Assert.Equal(-1, await transport.ReadByteAsync(TimeSpan.FromMilliseconds(100)));
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    [Fact]
     public void Open_rejects_bad_endpoint()
     {
         using var transport = new TcpGrblTransport();

@@ -86,6 +86,10 @@ internal sealed class FakeGrblWebSocketServer : IAsyncDisposable
     public Task SendTextAsync(string text) =>
         SendFrameAsync(0x1, Encoding.UTF8.GetBytes(text));
 
+    /// <summary>Sends an arbitrary (possibly binary, possibly split-UTF-8) frame.</summary>
+    public Task SendRawAsync(byte[] bytes, bool binary = false) =>
+        SendFrameAsync(binary ? 0x2 : 0x1, bytes);
+
     public async Task CloseAsync()
     {
         await _ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
