@@ -1,4 +1,4 @@
-﻿/*
+/*
  * SdCardHardwareTests.cs - env-gated bench tests against a real grblHAL controller with an SD card
  */
 
@@ -35,6 +35,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 
 using System.Reactive.Linq;
+using CNC.Core.Abstractions;
 using CNC.Core.Services;
 using SenderNG.Modules.SdCard.Core;
 
@@ -77,7 +78,11 @@ public class SdCardHardwareTests(ITestOutputHelper output) : IDisposable
     private async Task<SdCardClient> ConnectAsync()
     {
         var endpoint = RequireEndpoint();
-        var transport = new TcpGrblTransport();
+        // ws://host[:port] exercises the same suite over the WebSocket transport.
+        IGrblTransport transport = endpoint.StartsWith("ws://", StringComparison.OrdinalIgnoreCase) ||
+                                   endpoint.StartsWith("wss://", StringComparison.OrdinalIgnoreCase)
+            ? new WebSocketGrblTransport()
+            : new TcpGrblTransport();
         _service = new RealGrblService(transport);
         await _service.ConnectAsync(endpoint);
         output.WriteLine($"connected to {endpoint}: {_service.ConnectionId}");
@@ -201,6 +206,207 @@ public class SdCardHardwareTests(ITestOutputHelper output) : IDisposable
 
     private static bool IsStatus(RealGrblService service, string status) =>
         service.State.FirstAsync().Wait().Status.StartsWith(status, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>~3 MB of plain g-code lines (ASCII, LF endings).</summary>
+    private static async Task WriteLargeProgramAsync(string path)
+    {
+        const string line = "G1 X10 Y10 F200\n";
+        var text = string.Concat(Enumerable.Repeat(line, 3_000_000 / line.Length));
+        await File.WriteAllTextAsync(path, text);
+    }
+
+    /// <summary>
+    /// Waits until the controller answers commands again. A cancelled dump keeps
+    /// the firmware busy until it has pushed the rest of the file out.
+    /// </summary>
+    private static async Task WaitForCommandRecoveryAsync(SdCardClient client, int timeoutMs = 60000)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (true)
+        {
+            try
+            {
+                await client.ReadMountInfoAsync(Ct);
+                return;
+            }
+            catch when (DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(500, Ct);
+            }
+        }
+    }
+
+    private static async Task TryDeleteAsync(SdCardClient client, string path)
+    {
+        try
+        {
+            await client.DeleteAsync(path, Ct);
+        }
+        catch
+        {
+            // Best effort: the file may not exist or the card may be unmounted.
+        }
+    }
+
+    [Fact]
+    public async Task Multi_megabyte_download_reports_progress_and_a_cancel_recovers()
+    {
+        var client = await ConnectAsync();
+        await EnsureMountedAsync(client);
+        var name = $"big-{Guid.NewGuid():N}"[..24] + ".nc";
+        var local = Path.Combine(Path.GetTempPath(), name);
+        await WriteLargeProgramAsync(local);
+        var bytes = new FileInfo(local).Length;
+
+        try
+        {
+            var upload = System.Diagnostics.Stopwatch.StartNew();
+            await client.UploadAsync(local, name, null, Ct);
+            output.WriteLine($"uploaded {bytes:N0} bytes in {upload.Elapsed.TotalSeconds:0.0}s");
+
+            var dump = System.Diagnostics.Stopwatch.StartNew();
+            var text = await client.ReadFileTextAsync("/" + name, null, Ct);
+            output.WriteLine($"dumped {text.Length:N0} chars in {dump.Elapsed.TotalSeconds:0.0}s");
+            Assert.Equal(bytes, text.Length);
+
+            // Cancel halfway: the firmware keeps streaming the remainder, so the
+            // console must stay quiet and the service must recover afterwards.
+            var leaked = 0;
+            using var subscription = _service!.ReceivedLines.Subscribe(line =>
+            {
+                // Only the dump content must stay out of the console; the recovery
+                // command's own reply is expected to be echoed.
+                if (line.StartsWith("G1 X10", StringComparison.Ordinal))
+                    Interlocked.Increment(ref leaked);
+            });
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+            var cancelled = System.Diagnostics.Stopwatch.StartNew();
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(2000, Ct);
+                try { await cts.CancelAsync(); } catch { }
+            }, Ct);
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                client.ReadFileTextAsync("/" + name, null, cts.Token));
+            output.WriteLine($"cancel returned after {cancelled.Elapsed.TotalSeconds:0.0}s");
+            Assert.True(cancelled.Elapsed < TimeSpan.FromSeconds(6),
+                "the cancel did not return promptly; the dump kept the caller waiting");
+
+            var drain = System.Diagnostics.Stopwatch.StartNew();
+            await WaitForCommandRecoveryAsync(client);
+            output.WriteLine($"commands usable again after {drain.Elapsed.TotalSeconds:0.0}s; " +
+                             $"{Volatile.Read(ref leaked)} dump line(s) reached the console during the drain");
+            Assert.Equal(0, Volatile.Read(ref leaked));
+
+            // And a fresh exchange still works (a stale 'ok' must not be misread).
+            Assert.NotNull(await client.ReadMountInfoAsync(Ct));
+        }
+        finally
+        {
+            File.Delete(local);
+            await TryDeleteAsync(client, "/" + name);
+        }
+    }
+
+    [Fact]
+    public async Task Upload_abort_leaves_the_card_consistent_and_the_next_upload_works()
+    {
+        var client = await ConnectAsync();
+        await EnsureMountedAsync(client);
+        var name = $"abort-{Guid.NewGuid():N}"[..24] + ".nc";
+        var small = $"ok-{Guid.NewGuid():N}"[..24] + ".nc";
+        var local = Path.Combine(Path.GetTempPath(), name);
+        var localSmall = Path.Combine(Path.GetTempPath(), small);
+        await WriteLargeProgramAsync(local);
+        await File.WriteAllTextAsync(localSmall, "G0 X1\nG0 X2\n", Ct);
+
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(1));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                client.UploadAsync(local, name, null, cts.Token));
+            output.WriteLine("upload aborted mid-transfer");
+
+            await WaitForCommandRecoveryAsync(client);
+            var entries = await client.ListAsync(all: true, Ct);
+            var partial = entries.FirstOrDefault(e =>
+                e.Path.EndsWith(name, StringComparison.Ordinal));
+            output.WriteLine(partial is null
+                ? "the aborted file was not created at all"
+                : $"partial file left behind: {partial.Size} byte(s) — the module's delete covers it");
+            if (partial is not null)
+                await client.DeleteAsync(partial.Path, Ct);
+
+            // The YModem state must be clean for the next transfer.
+            await client.UploadAsync(localSmall, small, null, Ct);
+            var after = await client.ListAsync(all: true, Ct);
+            Assert.Contains(after, e => e.Path.EndsWith(small, StringComparison.Ordinal));
+            output.WriteLine("a follow-up upload succeeded after the abort");
+        }
+        finally
+        {
+            File.Delete(local);
+            File.Delete(localSmall);
+            await TryDeleteAsync(client, "/" + name);
+            await TryDeleteAsync(client, "/" + small);
+        }
+    }
+
+    [Fact]
+    public async Task Folder_rows_and_parent_navigation_work_on_hardware()
+    {
+        var client = await ConnectAsync();
+        await EnsureMountedAsync(client);
+        var dir = "d" + Guid.NewGuid().ToString("N")[..8];
+        var inner = $"in-{Guid.NewGuid():N}"[..20] + ".nc";
+        var local = Path.Combine(Path.GetTempPath(), inner);
+        await File.WriteAllTextAsync(local, "G0 X1\n", Ct);
+
+        try
+        {
+            await _service!.SendAsync("$FMD=/" + dir);
+            await client.ChangeDirectoryAsync("/" + dir, Ct);
+            await client.UploadAsync(local, inner, null, Ct);
+            await client.ChangeDirectoryAsync("/" + dir, Ct);
+
+            // Hierarchical listing (the $650 bit 2 shape the module navigates).
+            await _service.SendAsync("$650=4");
+            var inside = await client.ListAsync(all: true, Ct);
+            output.WriteLine("inside: " + string.Join(", ",
+                inside.Select(e => $"{e.Name}({(e.IsDirectory ? "dir" : e.Size + "B")})")));
+            Assert.Contains(inside, e => e.IsDirectory && e.Name == "..");
+            Assert.Contains(inside, e => !e.IsDirectory && e.Name == inner);
+
+            await client.ChangeDirectoryAsync("/", Ct);
+            var root = await client.ListAsync(all: true, Ct);
+            var folder = root.FirstOrDefault(e => e.IsDirectory && e.Name == dir);
+            Assert.NotNull(folder);
+            output.WriteLine($"root lists the folder as '{folder!.Path}' (size {folder.Size})");
+
+            // Back down and clean up.
+            await client.ChangeDirectoryAsync("/" + dir, Ct);
+            await client.DeleteAsync("/" + dir + "/" + inner, Ct);
+            await _service.SendAsync("$650=0");
+            await client.ChangeDirectoryAsync("/", Ct);
+            await _service.SendAsync("$FRD=/" + dir);
+            output.WriteLine("folder navigated from both sides and removed");
+        }
+        finally
+        {
+            File.Delete(local);
+            try
+            {
+                await client.ChangeDirectoryAsync("/", Ct);
+                await _service!.SendAsync("$650=0");
+            }
+            catch
+            {
+                // restore is best effort
+            }
+        }
+    }
 
     [Fact]
     public async Task Upload_of_a_binary_payload_with_0xFF_survives_the_transport_crc()
