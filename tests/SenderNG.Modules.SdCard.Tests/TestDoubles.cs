@@ -140,6 +140,7 @@ internal sealed class ScriptedByteChannel : IGrblByteChannel
 
     public Task WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         Written.AddRange(data.ToArray());
         return Task.CompletedTask;
     }

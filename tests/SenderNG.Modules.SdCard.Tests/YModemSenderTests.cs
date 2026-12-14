@@ -155,6 +155,24 @@ public class YModemSenderTests
     }
 
     [Fact]
+    public async Task A_cancelled_upload_still_sends_can_can()
+    {
+        // The receiver waits for the rest of the packet; without CAN it keeps its
+        // stream detached and the controller stops answering commands. The abort
+        // bytes must go out even though the caller's token is already dead.
+        using var content = new MemoryStream(new byte[300]);
+        var channel = new ScriptedByteChannel();
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            YModemSender.UploadAsync(channel, "cancel.nc", content, content.Length, null, cts.Token));
+
+        Assert.Equal(CAN, channel.Written[^2]);
+        Assert.Equal(CAN, channel.Written[^1]);
+    }
+
+    [Fact]
     public async Task A_controller_cancel_aborts_and_signals_can_can()
     {
         using var content = new MemoryStream(new byte[100]);

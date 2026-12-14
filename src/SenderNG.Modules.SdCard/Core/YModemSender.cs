@@ -132,7 +132,7 @@ public static class YModemSender
         }
         catch
         {
-            await AbortAsync(channel, cancellationToken).ConfigureAwait(false);
+            await AbortAsync(channel).ConfigureAwait(false);
             throw;
         }
     }
@@ -201,13 +201,15 @@ public static class YModemSender
         await channel.ReadByteAsync(window, ct).ConfigureAwait(false);
     }
 
-    private static async Task AbortAsync(IGrblByteChannel channel, CancellationToken ct)
+    private static async Task AbortAsync(IGrblByteChannel channel)
     {
         try
         {
             // CAN CAN is the receiver's abort sequence; it truncates the partial file.
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(TimeSpan.FromSeconds(1));
+            // It must NOT inherit the caller's token: on a cancel that token is
+            // already dead, and without CAN the firmware keeps waiting for the
+            // next packet with its stream detached (the board stops answering).
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
             await channel.WriteAsync(new byte[] { CAN, CAN }, cts.Token).ConfigureAwait(false);
         }
         catch
