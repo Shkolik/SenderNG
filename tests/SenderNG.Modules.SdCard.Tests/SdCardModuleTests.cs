@@ -103,4 +103,33 @@ public class SdCardModuleTests
 
         Assert.All(required, key => Assert.Contains(key, keys));
     }
+
+    [Fact]
+    public void Every_shipped_locale_has_the_same_keys_as_english()
+    {
+        var directory = Path.Combine(AppContext.BaseDirectory, "Locale");
+        var english = ReadKeys(Path.Combine(directory, "en.json"));
+        var files = Directory.GetFiles(directory, "*.json")
+            .Where(file => !string.Equals(Path.GetFileName(file), "en.json", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(file => file)
+            .ToArray();
+
+        Assert.NotEmpty(files);
+        foreach (var file in files)
+        {
+            var keys = ReadKeys(file);
+            var missing = english.Except(keys, StringComparer.Ordinal).ToArray();
+            var extra = keys.Except(english, StringComparer.Ordinal).ToArray();
+            Assert.True(missing.Length == 0 && extra.Length == 0,
+                $"{Path.GetFileName(file)} diverges from en.json (missing: {string.Join(", ", missing)}; extra: {string.Join(", ", extra)})");
+        }
+    }
+
+    private static HashSet<string> ReadKeys(string path)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        return document.RootElement.GetProperty("strings").EnumerateObject()
+            .Select(property => property.Name)
+            .ToHashSet(StringComparer.Ordinal);
+    }
 }
