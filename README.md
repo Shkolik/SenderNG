@@ -162,7 +162,7 @@ Some modules ship inside the app (Jog, Cutting, Coolant, Macro, mPos, Outline, G
 - Plotter 3D (OpenGL orbit view)
 - Excellon converter
 - HPGL converter
-- SD Card — browse the controller's own storage (grblHAL SD card), upload/download/delete files and load one into the program ("download to run"). Hidden until enabled in App Settings; requires a grblHAL build with the SD card plugin.
+- SD Card — browse the controller's own storage (grblHAL SD card): upload, download, delete, create folders and load one into the program ("download to run"). Hidden until enabled in App Settings; requires a grblHAL build with the SD card plugin.
 
 Lathe, DragKnife and other heavy modules are planned. To write your own plugin, see [docs/plugin-development.md](docs/plugin-development.md).
 

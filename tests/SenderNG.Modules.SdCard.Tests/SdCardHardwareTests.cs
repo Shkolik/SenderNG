@@ -366,7 +366,7 @@ public class SdCardHardwareTests(ITestOutputHelper output) : IDisposable
 
         try
         {
-            await _service!.SendAsync("$FMD=/" + dir);
+            await client.CreateDirectoryAsync("/" + dir, Ct);
             await client.ChangeDirectoryAsync("/" + dir, Ct);
             await client.UploadAsync(local, inner, null, Ct);
             await client.ChangeDirectoryAsync("/" + dir, Ct);

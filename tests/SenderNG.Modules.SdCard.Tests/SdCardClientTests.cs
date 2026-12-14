@@ -57,6 +57,19 @@ public class SdCardClientTests
     }
 
     [Fact]
+    public async Task Create_directory_sends_the_mkdir_command()
+    {
+        var (grbl, _, client) = Make();
+        grbl.Responder = command => command == "$FMD=/jobs"
+            ? new GrblExchangeResult([], "ok")
+            : null;
+
+        await client.CreateDirectoryAsync("/jobs", Ct);
+
+        Assert.Contains("$FMD=/jobs", grbl.Sent);
+    }
+
+    [Fact]
     public async Task List_parses_entries_and_sorts_directories_first()
     {
         var (grbl, _, client) = Make();

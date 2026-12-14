@@ -1820,12 +1820,23 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     /// the exact same gate as File → Open, and never enters the recent-files list
     /// (there is no local path). Loading does not start the run.
     /// </summary>
-    public async Task<bool> LoadTextAsync(string text, string displayName,
+    public Task<bool> LoadTextAsync(string text, string displayName,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(text))
-            return false;
+            return Task.FromResult(false);
         cancellationToken.ThrowIfCancellationRequested();
+
+        // Module callers ("download to run") arrive on a thread-pool thread, while
+        // the gate below touches bound state and may ask the operator a question.
+        // Run it on the UI thread so the Program view updates immediately and the
+        // tool-change card can be shown.
+        return SenderNG.UiThread.InvokeAsync(() => LoadTextCoreAsync(text, displayName, cancellationToken));
+    }
+
+    private async Task<bool> LoadTextCoreAsync(string text, string displayName,
+        CancellationToken cancellationToken)
+    {
         try
         {
             return await LoadProgramCoreAsync(displayName, text, recentPath: null,

@@ -71,6 +71,9 @@ public static class SdCardProtocol
     /// <summary>Delete a file.</summary>
     public const string DeletePrefix = "$FD=";
 
+    /// <summary>Create a directory (present in the same builds as <c>$FD=</c>).</summary>
+    public const string MakeDirectoryPrefix = "$FMD=";
+
     /// <summary>Print the current working directory (<c>[CWD:...]</c>).</summary>
     public const string WorkingDirectory = "$PWD";
 

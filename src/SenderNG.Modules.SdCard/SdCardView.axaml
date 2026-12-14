@@ -61,17 +61,27 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
         <StackPanel Spacing="6" Margin="6">
 
-            <!-- Current directory + refresh -->
-            <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
-                <TextBlock Text="{Binding PathText}" Classes="line" VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding PathText}" />
-                <Button Grid.Column="1" Content="{Binding RefreshLabel}" Command="{Binding RefreshCommand}"
-                        Classes="act" Margin="6,0,0,0" />
-            </Grid>
+            <!-- Current directory -->
+            <TextBlock Text="{Binding PathText}" Classes="line" Margin="0,2,0,0"
+                       TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding PathText}" />
 
             <TextBlock Text="{Binding FreeSpaceText}" Classes="caption" IsVisible="{Binding HasFreeSpace}" />
 
             <CheckBox Content="{Binding ShowAllLabel}" IsChecked="{Binding ShowAllFiles}" FontSize="11" />
+
+            <!-- Inline new-folder entry ($FMD=) -->
+            <Border IsVisible="{Binding IsNewFolderVisible}"
+                    Background="{DynamicResource Sender.Bg.Chrome}"
+                    BorderBrush="{DynamicResource Sender.Border}" BorderThickness="1" Padding="6">
+                <StackPanel Spacing="4">
+                    <TextBox Text="{Binding NewFolderName, Mode=TwoWay}" FontSize="11"
+                             PlaceholderText="{Binding NewFolderPrompt}" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Button Content="{Binding CreateFolderLabel}" Command="{Binding ConfirmNewFolderCommand}" Classes="act" />
+                        <Button Content="{Binding CancelLabel}" Command="{Binding CancelNewFolderCommand}" Classes="act" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
 
             <!-- File list: name + size, directories first -->
             <Border BorderBrush="{DynamicResource Sender.Border}" BorderThickness="1"
@@ -133,6 +143,10 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
             <!-- Actions: the sender owns the cycle, so a file is only ever loaded into the Program tab -->
             <WrapPanel Orientation="Horizontal" Margin="0,2,0,0">
+                <Button Content="{Binding RefreshLabel}" Command="{Binding RefreshCommand}" Classes="act"
+                        Margin="0,0,14,4" />
+                <Button Content="{Binding NewFolderLabel}" Command="{Binding NewFolderCommand}" Classes="act"
+                        Margin="0,0,6,4" />
                 <Button Content="{Binding UploadLabel}" Command="{Binding UploadCommand}" Classes="act" Margin="0,0,6,4" />
                 <Button Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}" Classes="act" Margin="0,0,6,4" />
                 <Button Content="{Binding DownloadToRunLabel}" Command="{Binding DownloadToRunCommand}" Classes="act" Margin="0,0,6,4" />

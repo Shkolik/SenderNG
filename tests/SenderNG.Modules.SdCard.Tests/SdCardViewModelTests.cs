@@ -113,6 +113,60 @@ public class SdCardViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Creating_a_folder_sends_mkdir_and_refreshes()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Responder = Storage([]);
+        await vm.RefreshAsync();
+
+        vm.NewFolderCommand.Execute(null);
+        Assert.True(vm.IsNewFolderVisible);
+        vm.NewFolderName = "jobs";
+        vm.ConfirmNewFolderCommand.Execute(null);
+
+        await WaitUntil(() => grbl.Sent.Contains("$FMD=/jobs"));
+        await WaitUntil(() => vm.StateText.Contains("Created folder", StringComparison.Ordinal));
+
+        Assert.False(vm.IsNewFolderVisible);
+        Assert.Equal(string.Empty, vm.NewFolderName);
+    }
+
+    [Fact]
+    public async Task An_invalid_folder_name_is_refused_before_it_reaches_the_controller()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Responder = Storage([]);
+        await vm.RefreshAsync();
+        var sent = grbl.Sent.Count;
+
+        vm.NewFolderCommand.Execute(null);
+        vm.NewFolderName = "bad:name";
+        vm.ConfirmNewFolderCommand.Execute(null);
+
+        await WaitUntil(() => vm.StateText.Contains("40 ASCII", StringComparison.Ordinal));
+        Assert.True(vm.IsNewFolderVisible); // stays open for a correction
+        Assert.DoesNotContain(grbl.Sent.Skip(sent), command => command.StartsWith("$FMD=", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_quiet_refresh_does_not_flash_the_busy_panel()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Responder = Storage([]);
+        var busyShown = false;
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(vm.IsBusy) && vm.IsBusy)
+                busyShown = true;
+        };
+
+        await vm.RefreshAsync(quiet: true);
+
+        Assert.False(busyShown);
+        Assert.Empty(vm.Files);
+    }
+
+    [Fact]
     public async Task An_empty_card_reports_the_empty_state()
     {
         var (grbl, _, _, _, vm) = Make();

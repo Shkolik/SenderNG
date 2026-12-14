@@ -77,6 +77,8 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
     private SdCardEntry? _pendingDelete;
     private string? _pendingUploadPath;
     private string? _pendingUploadName;
+    private bool _newFolderVisible;
+    private string _newFolderName = string.Empty;
     private CancellationTokenSource? _cts;
     private bool _disposed;
 
@@ -90,11 +92,14 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
 
         _showAllFiles = settings.Load().ShowAllFiles;
 
-        RefreshCommand = NewCommand(RefreshAsync, CanRefresh);
+        RefreshCommand = NewCommand(() => RefreshAsync(), CanRefresh);
         UploadCommand = NewCommand(UploadAsync, CanUpload);
         DownloadCommand = NewCommand(DownloadAsync, CanDownload);
         DownloadToRunCommand = NewCommand(DownloadToRunAsync, CanDownloadToRun);
         DeleteCommand = NewCommand(BeginDelete, CanDelete);
+        NewFolderCommand = NewCommand(BeginNewFolder, CanCreateFolder);
+        ConfirmNewFolderCommand = NewCommand(ConfirmNewFolderAsync, CanConfirmNewFolder);
+        CancelNewFolderCommand = NewCommand(CancelNewFolder, () => _newFolderVisible);
         ConfirmDeleteCommand = NewCommand(ConfirmDeleteAsync, CanConfirmDelete);
         CancelDeleteCommand = NewCommand(CancelDelete, () => _pendingDelete is not null);
         ConfirmUploadCommand = NewCommand(ConfirmUploadAsync, () => _pendingUploadPath is not null);
@@ -120,6 +125,9 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
     public ICommand DownloadCommand { get; }
     public ICommand DownloadToRunCommand { get; }
     public ICommand DeleteCommand { get; }
+    public ICommand NewFolderCommand { get; }
+    public ICommand ConfirmNewFolderCommand { get; }
+    public ICommand CancelNewFolderCommand { get; }
     public ICommand ConfirmDeleteCommand { get; }
     public ICommand CancelDeleteCommand { get; }
     public ICommand ConfirmUploadCommand { get; }
@@ -208,7 +216,8 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
             if (!Set(ref _showAllFiles, value))
                 return;
             _settings.Update(c => c.ShowAllFiles = value);
-            _ = RefreshAsync();
+            // Quiet: a filter toggle must not flash the busy panel / empty state.
+            _ = RefreshAsync(quiet: true);
         }
     }
 
@@ -231,13 +240,39 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         : LocText.Format("module.sdcard.uploadPrompt",
             "A file named {0} already exists on the controller. Replace it?", _pendingUploadName);
 
+    // ---- new folder ------------------------------------------------------
+
+    /// <summary>Inline name entry for <c>$FMD=</c> (the firmware supports it).</summary>
+    public bool IsNewFolderVisible
+    {
+        get => _newFolderVisible;
+        private set
+        {
+            if (Set(ref _newFolderVisible, value))
+                RaiseCommandStates();
+        }
+    }
+
+    public string NewFolderName
+    {
+        get => _newFolderName;
+        set
+        {
+            if (Set(ref _newFolderName, value))
+                RaiseCommandStates();
+        }
+    }
+
     // ---- localized labels (plugin views cannot use the {Loc} markup) ------
 
     public string RefreshLabel => LocText.Resolve("module.sdcard.refresh", "Refresh");
-    public string UploadLabel => LocText.Resolve("module.sdcard.upload", "Upload…");
-    public string DownloadLabel => LocText.Resolve("module.sdcard.download", "Download…");
+    public string UploadLabel => LocText.Resolve("module.sdcard.upload", "Upload");
+    public string DownloadLabel => LocText.Resolve("module.sdcard.download", "Download");
     public string DownloadToRunLabel => LocText.Resolve("module.sdcard.downloadToRun", "Download to run");
     public string DeleteLabel => LocText.Resolve("module.sdcard.delete", "Delete");
+    public string NewFolderLabel => LocText.Resolve("module.sdcard.newFolder", "New folder");
+    public string CreateFolderLabel => LocText.Resolve("module.sdcard.create", "Create");
+    public string NewFolderPrompt => LocText.Resolve("module.sdcard.newFolderPrompt", "Folder name");
     public string ConfirmDeleteLabel => LocText.Resolve("module.sdcard.confirmDelete", "Delete");
     public string ConfirmUploadLabel => LocText.Resolve("module.sdcard.confirmUpload", "Upload");
     public string CancelLabel => LocText.Resolve("module.sdcard.cancel", "Cancel");
@@ -261,7 +296,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
     // ---- operations ------------------------------------------------------
 
     /// <summary>Re-reads mount info and the listing (mounting on demand).</summary>
-    public async Task RefreshAsync()
+    public async Task RefreshAsync(bool quiet = false)
     {
         if (!CanRefresh())
         {
@@ -271,7 +306,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         }
 
         await RunAsync(LocText.Resolve("module.sdcard.reading", "Reading storage…"),
-            RefreshCoreAsync);
+            RefreshCoreAsync, quiet);
     }
 
     private async Task RefreshCoreAsync(CancellationToken ct)
@@ -347,7 +382,8 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
                 SetState(loaded
                     ? LocText.Format("module.sdcard.loadedToRun",
                         "Loaded {0} into the program — press Start to run it.", file.Name)
-                    : LocText.Resolve("module.sdcard.loadCancelled", "Load cancelled — the current program is unchanged."));
+                    : LocText.Resolve("module.sdcard.loadCancelled",
+                        "Not loaded — the program is unchanged."));
             });
     }
 
@@ -359,6 +395,50 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(IsDeleteConfirmVisible));
         OnPropertyChanged(nameof(DeletePromptText));
         RaiseCommandStates();
+    }
+
+    // ---- new folder ------------------------------------------------------
+
+    private bool CanCreateFolder() =>
+        !_busy && _grbl.IsConnected && _client.IsSupported && _client.IsMachineReady;
+
+    private void BeginNewFolder()
+    {
+        NewFolderName = string.Empty;
+        IsNewFolderVisible = true;
+    }
+
+    private void CancelNewFolder()
+    {
+        NewFolderName = string.Empty;
+        IsNewFolderVisible = false;
+    }
+
+    private bool CanConfirmNewFolder() =>
+        _newFolderVisible && !_busy && _newFolderName.Trim().Length > 0;
+
+    private async Task ConfirmNewFolderAsync()
+    {
+        var name = NewFolderName.Trim();
+        if (!SdCardProtocol.IsValidUploadName(name))
+        {
+            SetState(LocText.Resolve("module.sdcard.invalidFolderName",
+                "Folder names are limited to 40 ASCII characters and cannot contain ? ~ ! | : / \\."));
+            return;
+        }
+
+        var parent = PathText.TrimEnd('/');
+        var path = parent + "/" + name;
+        CancelNewFolder();
+
+        await RunAsync(
+            LocText.Format("module.sdcard.creatingFolder", "Creating {0}…", name),
+            async ct =>
+            {
+                await _client.CreateDirectoryAsync(path, ct).ConfigureAwait(false);
+                await RefreshCoreAsync(ct).ConfigureAwait(false);
+                SetState(LocText.Format("module.sdcard.folderCreated", "Created folder {0}.", name));
+            });
     }
 
     // ---- upload ----------------------------------------------------------
@@ -524,6 +604,9 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         (DownloadCommand as DelegateCommand)?.RaiseCanExecuteChanged();
         (DownloadToRunCommand as DelegateCommand)?.RaiseCanExecuteChanged();
         (DeleteCommand as DelegateCommand)?.RaiseCanExecuteChanged();
+        (NewFolderCommand as DelegateCommand)?.RaiseCanExecuteChanged();
+        (ConfirmNewFolderCommand as DelegateCommand)?.RaiseCanExecuteChanged();
+        (CancelNewFolderCommand as DelegateCommand)?.RaiseCanExecuteChanged();
         (ConfirmDeleteCommand as DelegateCommand)?.RaiseCanExecuteChanged();
         (CancelDeleteCommand as DelegateCommand)?.RaiseCanExecuteChanged();
         (ConfirmUploadCommand as DelegateCommand)?.RaiseCanExecuteChanged();
@@ -536,7 +619,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
     /// surface. Continuations may resume on a pool thread, so every UI mutation
     /// goes through <see cref="UiThread"/>.
     /// </summary>
-    private async Task RunAsync(string busyText, Func<CancellationToken, Task> operation)
+    private async Task RunAsync(string busyText, Func<CancellationToken, Task> operation, bool quiet = false)
     {
         if (_busy)
             return;
@@ -547,11 +630,14 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
 
         UiThread.Post(() =>
         {
-            BusyText = busyText;
-            ProgressValue = 0;
-            IsProgressIndeterminate = true;
-            IsBusy = true;
-            StateText = string.Empty;
+            if (!quiet)
+            {
+                BusyText = busyText;
+                ProgressValue = 0;
+                IsProgressIndeterminate = true;
+                IsBusy = true;
+                StateText = string.Empty;
+            }
             RaiseCommandStates();
         });
 
@@ -571,9 +657,12 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         {
             UiThread.Post(() =>
             {
-                IsBusy = false;
-                BusyText = string.Empty;
-                ProgressValue = 0;
+                if (!quiet)
+                {
+                    IsBusy = false;
+                    BusyText = string.Empty;
+                    ProgressValue = 0;
+                }
                 RaiseCommandStates();
             });
         }
@@ -695,7 +784,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
                 return;
             _showAllFiles = showAll;
             OnPropertyChanged(nameof(ShowAllFiles));
-            _ = RefreshAsync();
+            _ = RefreshAsync(quiet: true);
         });
     }
 

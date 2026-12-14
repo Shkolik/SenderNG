@@ -195,6 +195,14 @@ public sealed class SdCardClient : IDisposable
             return true;
         }, ct);
 
+    /// <summary>Create a directory (<c>$FMD=</c>).</summary>
+    public Task CreateDirectoryAsync(string path, CancellationToken ct = default) =>
+        RunAsync(async () =>
+        {
+            ThrowOnError(await ExchangeAsync(SdCardProtocol.MakeDirectoryPrefix + path, ct).ConfigureAwait(false));
+            return true;
+        }, ct);
+
     /// <summary>
     /// Uploads a local file to the controller's storage over YModem, into the
     /// controller's current working directory. Requires the YM capability (the

@@ -67,4 +67,18 @@ public static class UiThread
         else
             dispatcher.Post(action);
     }
+
+    /// <summary>
+    /// Runs an async operation on the UI thread and returns its result. Used by
+    /// entry points that can be called from a pool thread (module-supplied
+    /// program loads) and must touch bound state / show a prompt there.
+    /// </summary>
+    public static Task<T> InvokeAsync<T>(Func<Task<T>> operation)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        var dispatcher = _uiDispatcher;
+        if (dispatcher is null || dispatcher.CheckAccess())
+            return operation();
+        return dispatcher.InvokeAsync(operation);
+    }
 }
