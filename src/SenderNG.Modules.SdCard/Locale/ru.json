@@ -27,6 +27,7 @@
     "module.sdcard.cancel": "Отмена",
     "module.sdcard.cancelOperation": "Отмена",
     "module.sdcard.deletePrompt": "Удалить {0}? Это действие необратимо.",
+    "module.sdcard.deleteFolderPrompt": "Удалить папку {0}? Папка должна быть пустой.",
     "module.sdcard.reading": "Чтение хранилища…",
     "module.sdcard.readingFile": "Чтение {0}…",
     "module.sdcard.downloading": "Скачивание {0}…",
@@ -55,6 +56,7 @@
     "module.sdcard.err.readOnly": "Файловая система доступна только для чтения.",
     "module.sdcard.err.open": "Контроллер не смог открыть файл.",
     "module.sdcard.err.delete": "Контроллер не смог удалить файл.",
+    "module.sdcard.err.deleteFolder": "Не удалось удалить папку — она должна быть пустой.",
     "module.sdcard.err.code": "Контроллер отклонил запрос (ошибка {0})."
   }
 }

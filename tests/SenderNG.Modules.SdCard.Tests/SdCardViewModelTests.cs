@@ -321,6 +321,58 @@ public class SdCardViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Deleting_a_folder_sends_the_rmdir_command()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Responder = Storage(["[FILE:/olddir|SIZE:-1]", "[FILE:/job.nc|SIZE:1]"]);
+        await vm.RefreshAsync();
+        vm.SelectedFile = vm.Files.Single(entry => entry.IsDirectory);
+
+        Assert.True(vm.DeleteCommand.CanExecute(null));
+        vm.DeleteCommand.Execute(null);
+        Assert.Contains("folder", vm.DeletePromptText, StringComparison.OrdinalIgnoreCase);
+
+        vm.ConfirmDeleteCommand.Execute(null);
+        await WaitUntil(() => grbl.Sent.Contains("$FRD=/olddir"));
+        await WaitUntil(() => vm.StateText.Contains("Deleted", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_parent_row_cannot_be_deleted()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Responder = Storage(["[FILE:..|SIZE:-1]", "[FILE:/sub|SIZE:-1]"]);
+        await vm.RefreshAsync();
+
+        vm.SelectedFile = vm.Files.Single(entry => entry.Name == "..");
+        Assert.False(vm.DeleteCommand.CanExecute(null));
+
+        vm.SelectedFile = vm.Files.Single(entry => entry.Name == "sub");
+        Assert.True(vm.DeleteCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task A_non_empty_folder_reports_that_it_must_be_empty()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Responder = command => command switch
+        {
+            "$FI" => new GrblExchangeResult(["[FS:FatFs@/ size 3.72 GB, free 2.10 GB]"], "ok"),
+            "$PWD" => new GrblExchangeResult(["[CWD:/]"], "ok"),
+            "$F" or "$F+" => new GrblExchangeResult(["[FILE:/full|SIZE:-1]"], "ok"),
+            "$FRD=/full" => new GrblExchangeResult([], "error:89"),
+            _ => null,
+        };
+        await vm.RefreshAsync();
+        vm.SelectedFile = vm.Files.Single(entry => entry.IsDirectory);
+
+        vm.DeleteCommand.Execute(null);
+        vm.ConfirmDeleteCommand.Execute(null);
+
+        await WaitUntil(() => vm.StateText.Contains("empty", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public async Task Delete_is_two_step_and_only_then_sends_the_command()
     {
         var (grbl, _, _, _, vm) = Make();

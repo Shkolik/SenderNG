@@ -27,6 +27,7 @@
     "module.sdcard.cancel": "Cancel",
     "module.sdcard.cancelOperation": "Cancel",
     "module.sdcard.deletePrompt": "Delete {0}? This cannot be undone.",
+    "module.sdcard.deleteFolderPrompt": "Delete folder {0}? The folder must be empty.",
     "module.sdcard.reading": "Reading storage…",
     "module.sdcard.readingFile": "Reading {0}…",
     "module.sdcard.downloading": "Downloading {0}…",
@@ -55,6 +56,7 @@
     "module.sdcard.err.readOnly": "The file system is read-only.",
     "module.sdcard.err.open": "The controller could not open the file.",
     "module.sdcard.err.delete": "The controller could not delete the file.",
+    "module.sdcard.err.deleteFolder": "The folder could not be removed — it must be empty.",
     "module.sdcard.err.code": "The controller rejected the request (error {0})."
   }
 }

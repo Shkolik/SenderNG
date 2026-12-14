@@ -390,7 +390,7 @@ public class SdCardHardwareTests(ITestOutputHelper output) : IDisposable
             await client.DeleteAsync("/" + dir + "/" + inner, Ct);
             await _service.SendAsync("$650=0");
             await client.ChangeDirectoryAsync("/", Ct);
-            await _service.SendAsync("$FRD=/" + dir);
+            await client.RemoveDirectoryAsync("/" + dir, Ct);
             output.WriteLine("folder navigated from both sides and removed");
         }
         finally

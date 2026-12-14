@@ -203,6 +203,14 @@ public sealed class SdCardClient : IDisposable
             return true;
         }, ct);
 
+    /// <summary>Remove an empty directory (<c>$FRD=</c>).</summary>
+    public Task RemoveDirectoryAsync(string path, CancellationToken ct = default) =>
+        RunAsync(async () =>
+        {
+            ThrowOnError(await ExchangeAsync(SdCardProtocol.RemoveDirectoryPrefix + path, ct).ConfigureAwait(false));
+            return true;
+        }, ct);
+
     /// <summary>
     /// Uploads a local file to the controller's storage over YModem, into the
     /// controller's current working directory. Requires the YM capability (the

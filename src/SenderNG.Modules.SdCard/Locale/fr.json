@@ -27,6 +27,7 @@
     "module.sdcard.cancel": "Annuler",
     "module.sdcard.cancelOperation": "Annuler",
     "module.sdcard.deletePrompt": "Supprimer {0} ? Cette action est irréversible.",
+    "module.sdcard.deleteFolderPrompt": "Supprimer le dossier {0} ? Le dossier doit être vide.",
     "module.sdcard.reading": "Lecture du stockage…",
     "module.sdcard.readingFile": "Lecture de {0}…",
     "module.sdcard.downloading": "Téléchargement de {0}…",
@@ -55,6 +56,7 @@
     "module.sdcard.err.readOnly": "Le système de fichiers est en lecture seule.",
     "module.sdcard.err.open": "Le contrôleur n'a pas pu ouvrir le fichier.",
     "module.sdcard.err.delete": "Le contrôleur n'a pas pu supprimer le fichier.",
+    "module.sdcard.err.deleteFolder": "Le dossier n'a pas pu être supprimé — il doit être vide.",
     "module.sdcard.err.code": "Le contrôleur a refusé la demande (erreur {0})."
   }
 }

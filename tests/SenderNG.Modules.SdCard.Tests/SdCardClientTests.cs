@@ -57,6 +57,19 @@ public class SdCardClientTests
     }
 
     [Fact]
+    public async Task Remove_directory_sends_the_rmdir_command()
+    {
+        var (grbl, _, client) = Make();
+        grbl.Responder = command => command == "$FRD=/old"
+            ? new GrblExchangeResult([], "ok")
+            : null;
+
+        await client.RemoveDirectoryAsync("/old", Ct);
+
+        Assert.Contains("$FRD=/old", grbl.Sent);
+    }
+
+    [Fact]
     public async Task Create_directory_sends_the_mkdir_command()
     {
         var (grbl, _, client) = Make();

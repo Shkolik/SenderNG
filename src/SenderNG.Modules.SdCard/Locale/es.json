@@ -27,6 +27,7 @@
     "module.sdcard.cancel": "Cancelar",
     "module.sdcard.cancelOperation": "Cancelar",
     "module.sdcard.deletePrompt": "¿Eliminar {0}? No se puede deshacer.",
+    "module.sdcard.deleteFolderPrompt": "¿Eliminar la carpeta {0}? La carpeta debe estar vacía.",
     "module.sdcard.reading": "Leyendo el almacenamiento…",
     "module.sdcard.readingFile": "Leyendo {0}…",
     "module.sdcard.downloading": "Descargando {0}…",
@@ -55,6 +56,7 @@
     "module.sdcard.err.readOnly": "El sistema de archivos es de solo lectura.",
     "module.sdcard.err.open": "El controlador no pudo abrir el archivo.",
     "module.sdcard.err.delete": "El controlador no pudo eliminar el archivo.",
+    "module.sdcard.err.deleteFolder": "No se pudo eliminar la carpeta: debe estar vacía.",
     "module.sdcard.err.code": "El controlador rechazó la solicitud (error {0})."
   }
 }

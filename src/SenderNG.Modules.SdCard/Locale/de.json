@@ -27,6 +27,7 @@
     "module.sdcard.cancel": "Abbrechen",
     "module.sdcard.cancelOperation": "Abbrechen",
     "module.sdcard.deletePrompt": "{0} löschen? Das kann nicht rückgängig gemacht werden.",
+    "module.sdcard.deleteFolderPrompt": "Ordner {0} löschen? Der Ordner muss leer sein.",
     "module.sdcard.reading": "Speicher wird gelesen…",
     "module.sdcard.readingFile": "{0} wird gelesen…",
     "module.sdcard.downloading": "{0} wird heruntergeladen…",
@@ -55,6 +56,7 @@
     "module.sdcard.err.readOnly": "Das Dateisystem ist schreibgeschützt.",
     "module.sdcard.err.open": "Der Controller konnte die Datei nicht öffnen.",
     "module.sdcard.err.delete": "Der Controller konnte die Datei nicht löschen.",
+    "module.sdcard.err.deleteFolder": "Der Ordner konnte nicht entfernt werden — er muss leer sein.",
     "module.sdcard.err.code": "Der Controller hat die Anfrage abgelehnt (Fehler {0})."
   }
 }

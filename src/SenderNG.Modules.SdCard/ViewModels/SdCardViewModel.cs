@@ -256,7 +256,11 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
 
     public string DeletePromptText => _pendingDelete is null
         ? string.Empty
-        : LocText.Format("module.sdcard.deletePrompt", "Delete {0}? This cannot be undone.", _pendingDelete.Path);
+        : _pendingDelete.IsDirectory
+            ? LocText.Format("module.sdcard.deleteFolderPrompt",
+                "Delete folder {0}? The folder must be empty.", _pendingDelete.Path)
+            : LocText.Format("module.sdcard.deletePrompt",
+                "Delete {0}? This cannot be undone.", _pendingDelete.Path);
 
     // ---- upload overwrite confirmation ----------------------------------
 
@@ -446,7 +450,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
 
     private void BeginDelete()
     {
-        if (_selectedFile is not { IsDirectory: false } file)
+        if (_selectedFile is not { IsParent: false } file)
             return;
         _pendingDelete = file;
         OnPropertyChanged(nameof(IsDeleteConfirmVisible));
@@ -617,11 +621,25 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(IsDeleteConfirmVisible));
         OnPropertyChanged(nameof(DeletePromptText));
 
+        var isDirectory = file.IsDirectory;
         await RunAsync(
             LocText.Format("module.sdcard.deleting", "Deleting {0}…", file.Name),
             async ct =>
             {
-                await _client.DeleteAsync(file.Path, ct).ConfigureAwait(false);
+                try
+                {
+                    if (isDirectory)
+                        await _client.RemoveDirectoryAsync(file.Path, ct).ConfigureAwait(false);
+                    else
+                        await _client.DeleteAsync(file.Path, ct).ConfigureAwait(false);
+                }
+                catch (SdCardCommandException ex) when (isDirectory && ex.ErrorCode == 89)
+                {
+                    // $FRD on a non-empty folder answers with the generic delete error.
+                    SetState(LocText.Resolve("module.sdcard.err.deleteFolder",
+                        "The folder could not be removed — it must be empty."));
+                    return;
+                }
                 await RefreshCoreAsync(ct).ConfigureAwait(false);
                 SetState(LocText.Format("module.sdcard.deleted", "Deleted {0}.", file.Name));
             });
@@ -650,7 +668,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         !_busy && _client.IsMachineReady && _selectedFile is { IsRunnable: true };
 
     private bool CanDelete() =>
-        !_busy && _client.IsMachineReady && _selectedFile is { IsDirectory: false };
+        !_busy && _client.IsMachineReady && _selectedFile is { IsParent: false };
 
     private bool CanConfirmDelete() => CanDelete() && _pendingDelete is not null;
 
