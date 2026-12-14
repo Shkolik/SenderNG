@@ -88,7 +88,7 @@ public sealed record NamedModule(IModule Module, string Name);
 
 public sealed record MenuEntry(string Header, ICommand Command, object? Parameter);
 
-public class MainViewModel : ViewModelBase, IDisposable
+public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
 {
     private readonly IServiceProvider _services;
     private readonly SettingsService _settingsService;
@@ -1756,7 +1756,45 @@ public class MainViewModel : ViewModelBase, IDisposable
     /// carry file line numbers and refuse the load outright (no skip-and-load
     /// — a partial program is a different program than the user opened).
     /// </summary>
-    private async Task LoadParsedProgramAsync(string path, string text)
+    private Task LoadParsedProgramAsync(string path, string text) =>
+        LoadProgramCoreAsync(
+            Path.GetFileName(path), text, recentPath: path,
+            convertedByHandler: FindFileHandler(Path.GetExtension(path)) is not null);
+
+    /// <summary>
+    /// Module-facing load path ("download to run"): in-memory g-code goes through
+    /// the exact same gate as File → Open, and never enters the recent-files list
+    /// (there is no local path). Loading does not start the run.
+    /// </summary>
+    public async Task<bool> LoadTextAsync(string text, string displayName,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            return await LoadProgramCoreAsync(displayName, text, recentPath: null,
+                convertedByHandler: false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Status = LocText.Format("app.msg.openFailed", "Open failed: {0}", ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Shared load gate for on-disk opens and module-supplied text.
+    /// <paramref name="recentPath"/> is the real path for a disk open, or null for
+    /// in-memory text. Returns true when the program was loaded.
+    /// </summary>
+    private async Task<bool> LoadProgramCoreAsync(string displayName, string text,
+        string? recentPath, bool convertedByHandler)
     {
         var program = _services.GetRequiredService<ProgramViewModel>();
         // Parse and the limits emulator pass run off the UI thread: on big
@@ -1764,15 +1802,15 @@ public class MainViewModel : ViewModelBase, IDisposable
         // program view shows a loading overlay while IsBusy). The load gate
         // still refuses bad files — just not by freezing the UI to decide.
         program.SetBusy(true);
-        Status = LocText.Format("app.msg.loading", "Loading {0}…", Path.GetFileName(path));
+        Status = LocText.Format("app.msg.loading", "Loading {0}…", displayName);
         var parsed = await Task.Run(() => GCodeProgram.Parse(text));
         if (parsed.HasErrors)
         {
             program.SetBusy(false);
-            Status = LocText.Format("app.msg.validationFailed", "Validation failed: {0} ({1} error(s))", Path.GetFileName(path), parsed.Errors.Count);
+            Status = LocText.Format("app.msg.validationFailed", "Validation failed: {0} ({1} error(s))", displayName, parsed.Errors.Count);
             if (_fileDialogs is not null)
                 await _fileDialogs.ShowErrorAsync("G-code validation failed", string.Join(Environment.NewLine, parsed.Errors));
-            return;
+            return false;
         }
 
         // A CAM file that actually sends M6 has to be resolved before it loads: the
@@ -1782,12 +1820,12 @@ public class MainViewModel : ViewModelBase, IDisposable
         var toolChangesConverted = 0;
         if (parsed.HasToolChangeCommands)
         {
-            var mode = await ResolveToolChangeModeAsync(Path.GetFileName(path), parsed.ToolChanges.Count);
+            var mode = await ResolveToolChangeModeAsync(displayName, parsed.ToolChanges.Count);
             if (mode is null)
             {
                 program.SetBusy(false);
-                Status = LocText.Format("app.msg.loadCancelled", "Load cancelled: {0}", Path.GetFileName(path));
-                return;
+                Status = LocText.Format("app.msg.loadCancelled", "Load cancelled: {0}", displayName);
+                return false;
             }
 
             if (mode == CNC.Core.Services.ToolChangeMode.Pause)
@@ -1800,8 +1838,8 @@ public class MainViewModel : ViewModelBase, IDisposable
                     if (parsed.HasErrors)
                     {
                         program.SetBusy(false);
-                        Status = LocText.Format("app.msg.validationFailed", "Validation failed: {0} ({1} error(s))", Path.GetFileName(path), parsed.Errors.Count);
-                        return;
+                        Status = LocText.Format("app.msg.validationFailed", "Validation failed: {0} ({1} error(s))", displayName, parsed.Errors.Count);
+                        return false;
                     }
                 }
             }
@@ -1811,25 +1849,27 @@ public class MainViewModel : ViewModelBase, IDisposable
         program.SetBusy(false);
         program.LoadProgram(parsed, text, limits);
         HasProgramLimits = program.HasLimits;
-        CurrentFileName = Path.GetFileName(path);
+        CurrentFileName = displayName;
 
-        RecentFiles.Remove(path);
-        RecentFiles.Insert(0, path);
-        var maxRecent = Math.Max(1, _settingsService.Global.MaxRecentFiles);
-        while (RecentFiles.Count > maxRecent)
-            RecentFiles.RemoveAt(RecentFiles.Count - 1);
-        var global = _settingsService.Global;
-        global.RecentFiles = [.. RecentFiles];
-        try
+        if (recentPath is not null)
         {
-            _settingsService.SaveGlobal(global);
-        }
-        catch
-        {
-            // Best-effort persistence; the recent list still shows for the session.
+            RecentFiles.Remove(recentPath);
+            RecentFiles.Insert(0, recentPath);
+            var maxRecent = Math.Max(1, _settingsService.Global.MaxRecentFiles);
+            while (RecentFiles.Count > maxRecent)
+                RecentFiles.RemoveAt(RecentFiles.Count - 1);
+            var global = _settingsService.Global;
+            global.RecentFiles = [.. RecentFiles];
+            try
+            {
+                _settingsService.SaveGlobal(global);
+            }
+            catch
+            {
+                // Best-effort persistence; the recent list still shows for the session.
+            }
         }
 
-        var isConverted = FindFileHandler(Path.GetExtension(path)) is not null;
         // A letter neither the board's letters nor the profile's aliases resolve means
         // the program is for another machine: its value landed on the axis's
         // conventional index, so one axis would move wrongly. That is worth saying at
@@ -1838,15 +1878,16 @@ public class MainViewModel : ViewModelBase, IDisposable
         Status = parsed.UnknownAxisLetters.Count > 0
             ? LocText.Format("app.msg.unknownAxisLetters",
                 "Loaded {0} ({1} lines), but it uses axis letters this machine does not know: {2}",
-                Path.GetFileName(path), program.ProgramRows.Count,
+                displayName, program.ProgramRows.Count,
                 string.Join(", ", parsed.UnknownAxisLetters))
-            : isConverted
-                ? LocText.Format("app.msg.converted", "Converted {0}: {1} lines", Path.GetFileName(path), program.ProgramRows.Count)
+            : convertedByHandler
+                ? LocText.Format("app.msg.converted", "Converted {0}: {1} lines", displayName, program.ProgramRows.Count)
                 : toolChangesConverted > 0
                     ? LocText.Format("app.msg.toolChangesPaused",
                         "Loaded {0} with {1} tool change(s) as pauses — Save As keeps the converted copy",
-                        Path.GetFileName(path), toolChangesConverted)
-                    : LocText.Format("app.msg.loaded", "Loaded {0} ({1} lines)", Path.GetFileName(path), program.ProgramRows.Count);
+                        displayName, toolChangesConverted)
+                    : LocText.Format("app.msg.loaded", "Loaded {0} ({1} lines)", displayName, program.ProgramRows.Count);
+        return true;
     }
 
     // Menu-claiming modules (PanelHint.Menu) open as modal dialogs.

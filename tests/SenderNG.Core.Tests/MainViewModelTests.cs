@@ -38,6 +38,7 @@ using CNC.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
 using SenderNG.ViewModels;
 using SenderNG.Modules.Plugins;
+using SenderNG.Modules.Fixed;
 using SenderNG.Core.Localization;
 using SenderNG.Core.Modules;
 
@@ -137,6 +138,53 @@ public class MainViewModelTests
     }
 
     private sealed class ViewStub;
+
+    [Fact]
+    public async Task LoadTextAsync_loads_module_supplied_gcode_through_the_open_gate()
+    {
+        // "Download to run" path: the SD module hands the shell g-code text and a
+        // display name; it must go through the same parse/validate/limits gate as
+        // File → Open and must never enter the recent-files list (no local path).
+        var settings = MakeSettings();
+        var grbl = new DemoGrblService(settings.Load());
+        var services = new ServiceCollection();
+        services.AddSingleton(settings);
+        services.AddSingleton<IGrblService>(grbl);
+        services.AddSingleton<ProgramViewModel>();
+        using var provider = services.BuildServiceProvider();
+        var vm = new MainViewModel(grbl, settings, provider);
+
+        var loaded = await vm.LoadTextAsync("G21\nG0 X10\nM2", "sd:job.nc");
+
+        Assert.True(loaded);
+        var program = provider.GetRequiredService<ProgramViewModel>();
+        Assert.Equal(3, program.ProgramRows.Count);
+        Assert.Equal("sd:job.nc", vm.CurrentFileName);
+        Assert.Empty(vm.RecentFiles);
+    }
+
+    [Fact]
+    public async Task LoadTextAsync_refuses_invalid_gcode_and_keeps_the_previous_program()
+    {
+        var settings = MakeSettings();
+        var grbl = new DemoGrblService(settings.Load());
+        var services = new ServiceCollection();
+        services.AddSingleton(settings);
+        services.AddSingleton<IGrblService>(grbl);
+        services.AddSingleton<ProgramViewModel>();
+        using var provider = services.BuildServiceProvider();
+        var vm = new MainViewModel(grbl, settings, provider);
+        var program = provider.GetRequiredService<ProgramViewModel>();
+
+        Assert.True(await vm.LoadTextAsync("G0 X0\nM2", "good.nc"));
+        var rows = program.ProgramRows.Count;
+
+        // "G1 X5 X6" repeats the X word — the engine rejects it, exactly as it
+        // would for a file opened from disk.
+        Assert.False(await vm.LoadTextAsync("G1 X5 X6", "bad.nc"));
+        Assert.Equal(rows, program.ProgramRows.Count);
+        Assert.Equal("good.nc", vm.CurrentFileName);
+    }
 
     [Fact]
     public void Startup_state_is_not_connected_with_clear_indicators()

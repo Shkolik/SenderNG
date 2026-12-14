@@ -201,6 +201,10 @@ public static class HostSetup
                 statusSink: sp.GetRequiredService<StatusSink>(),
                 info: sp.GetRequiredService<CNC.Core.GrblInfoState>()));
 
+        // Module-facing program load path ("download to run"): the shell owns the
+        // parse/validate/limits gate, plugins only hand it text and a display name.
+        builder.Services.AddSingleton<IProgramHost>(sp => sp.GetRequiredService<MainViewModel>());
+
         var host = builder.Build();
 
         var localization = host.Services
