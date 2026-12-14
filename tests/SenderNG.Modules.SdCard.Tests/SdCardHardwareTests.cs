@@ -372,7 +372,7 @@ public class SdCardHardwareTests(ITestOutputHelper output) : IDisposable
             await client.ChangeDirectoryAsync("/" + dir, Ct);
 
             // Hierarchical listing (the $650 bit 2 shape the module navigates).
-            await _service.SendAsync("$650=4");
+            await _service!.SendAsync("$650=4");
             var inside = await client.ListAsync(all: true, Ct);
             output.WriteLine("inside: " + string.Join(", ",
                 inside.Select(e => $"{e.Name}({(e.IsDirectory ? "dir" : e.Size + "B")})")));

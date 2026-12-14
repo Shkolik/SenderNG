@@ -45,9 +45,20 @@ namespace SenderNG.Modules.SdCard.Localization;
 /// </summary>
 public static class LocText
 {
+    private static LocalizationService? _service;
+
+    /// <summary>
+    /// The host's live localization service, injected at module attach time. Falls
+    /// back to <see cref="LocalizationService.Current"/> (same app-wide instance) so
+    /// the module also resolves correctly in hosts that only set the static.
+    /// </summary>
+    public static LocalizationService? Service => _service ?? LocalizationService.Current;
+
+    public static void Initialize(LocalizationService? service) => _service = service;
+
     public static string Resolve(string key, string english)
     {
-        var loc = LocalizationService.Current;
+        var loc = Service;
         return loc is null ? english : loc.Resolve(key, english);
     }
 

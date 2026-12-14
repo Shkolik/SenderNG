@@ -42,6 +42,7 @@ using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using CNC.Core.Abstractions;
 using SenderNG.Core.Commands;
+using SenderNG.Core.Localization;
 using SenderNG.Modules.SdCard.Core;
 using SenderNG.Modules.SdCard.Localization;
 using SenderNG.Modules.SdCard.Settings;
@@ -62,14 +63,16 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
     private readonly SdCardSettingsStore _settings;
     private readonly IFileDialogService? _fileDialogs;
     private readonly IDisposable? _stateSubscription;
+    private readonly LocalizationService? _localization;
     private readonly EventHandler _connectionHandler;
     private readonly EventHandler _capabilitiesHandler;
+    private readonly EventHandler _localeHandler;
 
     private bool _busy;
     private bool _showAllFiles;
     private string _stateText = string.Empty;
     private string _pathText = "/";
-    private string? _freeSpaceText;
+    private string? _freeSpaceAmount;
     private string _busyText = string.Empty;
     private double _progressValue;
     private bool _progressIndeterminate = true;
@@ -112,6 +115,13 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         _capabilitiesHandler = (_, _) => OnCapabilitiesChanged();
         grbl.CapabilitiesChanged += _capabilitiesHandler;
         _settings.Changed += OnSettingsChanged;
+
+        // The app applies the saved language after the UI is built: {Loc} re-renders,
+        // but these labels are bound once, so re-raise them on a locale switch.
+        _localization = LocText.Service;
+        _localeHandler = (_, _) => UiThread.Post(RefreshLocalization);
+        if (_localization is not null)
+            _localization.Changed += _localeHandler;
     }
 
     // ---- surface ---------------------------------------------------------
@@ -154,15 +164,34 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
 
     public string? FreeSpaceText
     {
-        get => _freeSpaceText;
-        private set
-        {
-            if (Set(ref _freeSpaceText, value))
-                OnPropertyChanged(nameof(HasFreeSpace));
-        }
+        get => _freeSpaceAmount is null
+            ? null
+            : LocText.Format("module.sdcard.free", "{0} free", _freeSpaceAmount);
     }
 
-    public bool HasFreeSpace => !string.IsNullOrEmpty(_freeSpaceText);
+    public bool HasFreeSpace => !string.IsNullOrEmpty(_freeSpaceAmount);
+
+    /// <summary>Re-reads every localized label (call on a locale switch or when the
+    /// view attaches, since the app applies the saved language after the UI exists).</summary>
+    public void RefreshLocalization()
+    {
+        OnPropertyChanged(nameof(RefreshLabel));
+        OnPropertyChanged(nameof(UploadLabel));
+        OnPropertyChanged(nameof(DownloadLabel));
+        OnPropertyChanged(nameof(DownloadToRunLabel));
+        OnPropertyChanged(nameof(DeleteLabel));
+        OnPropertyChanged(nameof(NewFolderLabel));
+        OnPropertyChanged(nameof(CreateFolderLabel));
+        OnPropertyChanged(nameof(NewFolderPrompt));
+        OnPropertyChanged(nameof(ConfirmDeleteLabel));
+        OnPropertyChanged(nameof(ConfirmUploadLabel));
+        OnPropertyChanged(nameof(CancelLabel));
+        OnPropertyChanged(nameof(CancelOperationLabel));
+        OnPropertyChanged(nameof(ShowAllLabel));
+        OnPropertyChanged(nameof(UploadPromptText));
+        OnPropertyChanged(nameof(DeletePromptText));
+        OnPropertyChanged(nameof(FreeSpaceText));
+    }
 
     /// <summary>Empty-state / error / result line; hidden when empty.</summary>
     public string StateText
@@ -290,6 +319,8 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         _stateSubscription?.Dispose();
         _grbl.ConnectionChanged -= _connectionHandler;
         _grbl.CapabilitiesChanged -= _capabilitiesHandler;
+        if (_localization is not null)
+            _localization.Changed -= _localeHandler;
         _settings.Changed -= OnSettingsChanged;
     }
 
@@ -325,7 +356,9 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
 
         UiThread.Post(() =>
         {
-            FreeSpaceText = info?.FreeSpaceDisplay;
+            _freeSpaceAmount = info?.FreeText;
+            OnPropertyChanged(nameof(FreeSpaceText));
+            OnPropertyChanged(nameof(HasFreeSpace));
             PathText = string.IsNullOrEmpty(cwd) ? "/" : cwd;
 
             Files.Clear();
@@ -381,10 +414,34 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
                     .ConfigureAwait(false);
                 SetState(loaded
                     ? LocText.Format("module.sdcard.loadedToRun",
-                        "Loaded {0} into the program — press Start to run it.", file.Name)
+                        "Loaded {0} — press Start to run.", file.Name)
                     : LocText.Resolve("module.sdcard.loadCancelled",
                         "Not loaded — the program is unchanged."));
             });
+    }
+
+    /// <summary>Opens a directory row (double-click), including the <c>..</c> parent.</summary>
+    public async Task NavigateAsync(SdCardEntry entry)
+    {
+        if (entry is not { IsDirectory: true })
+            return;
+
+        var target = entry.Name == ".." ? ParentOf(PathText) : entry.Path;
+        await RunAsync(
+            LocText.Format("module.sdcard.opening", "Opening {0}…", entry.DisplayName),
+            async ct =>
+            {
+                await _client.ChangeDirectoryAsync(target, ct).ConfigureAwait(false);
+                await RefreshCoreAsync(ct).ConfigureAwait(false);
+            });
+    }
+
+    /// <summary>".." from "/a/b" is "/a"; from "/a" it is "/".</summary>
+    private static string ParentOf(string path)
+    {
+        var trimmed = path.TrimEnd('/');
+        var slash = trimmed.LastIndexOf('/');
+        return slash <= 0 ? "/" : trimmed[..slash];
     }
 
     private void BeginDelete()
@@ -749,7 +806,9 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
                 Files.Clear();
                 SelectedFile = null;
                 CancelDelete();
-                FreeSpaceText = null;
+                _freeSpaceAmount = null;
+                OnPropertyChanged(nameof(FreeSpaceText));
+                OnPropertyChanged(nameof(HasFreeSpace));
                 SetState(string.Empty);
             }
             RaiseCommandStates();

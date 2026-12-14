@@ -38,6 +38,7 @@ using CNC.Core.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using SenderNG.Core.Modules;
 using SenderNG.Modules.SdCard.Core;
+using SenderNG.Modules.SdCard.Localization;
 using SenderNG.Modules.SdCard.Settings;
 using SenderNG.Modules.SdCard.ViewModels;
 
@@ -102,6 +103,10 @@ public sealed class SdCardModule : IModule, IModuleSettingsProvider, ILocalizedM
         // through this dispatcher (the plugin's own copy — the host's type is a
         // different assembly across the LoadFrom boundary).
         UiThread.Initialize();
+        // The host applies the saved language after building the UI and exposes the
+        // live service here; capture it so the flyout labels resolve and re-render
+        // on a language switch.
+        LocText.Initialize(services.GetService<SenderNG.Core.Localization.LocalizationService>());
         _settings = services.GetService<SdCardSettingsStore>();
     }
 

@@ -36,6 +36,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 using CNC.Core.Abstractions;
 using CNC.Core.Services;
+using SenderNG.Core.Localization;
 using SenderNG.Modules.SdCard.Core;
 using SenderNG.Modules.SdCard.Settings;
 using SenderNG.Modules.SdCard.ViewModels;
@@ -110,6 +111,57 @@ public class SdCardViewModelTests : IDisposable
 
         Assert.Contains("$FM", grbl.Sent);
         Assert.Single(vm.Files);
+    }
+
+    [Fact]
+    public async Task Navigating_into_a_folder_and_back_sends_the_working_directory()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        var pwdCalls = 0;
+        grbl.Responder = command => command switch
+        {
+            "$FI" => new GrblExchangeResult(["[FS:FatFs@/ size 3.72 GB, free 2.10 GB]"], "ok"),
+            "$PWD" => new GrblExchangeResult(
+                [pwdCalls++ == 0 ? "[CWD:/]" : "[CWD:/sub]"], "ok"),
+            "$F" or "$F+" => new GrblExchangeResult(["[FILE:/sub|SIZE:-1]"], "ok"),
+            _ => null,
+        };
+
+        await vm.RefreshAsync();
+        var folder = Assert.Single(vm.Files, entry => entry.IsDirectory);
+        await vm.NavigateAsync(folder);
+        Assert.Contains("$CWD=/sub", grbl.Sent);
+
+        await vm.NavigateAsync(new SdCardEntry("..", "..", -1, false));
+        Assert.Contains("$CWD=/", grbl.Sent);
+    }
+
+    [Fact]
+    public async Task Labels_follow_a_locale_change()
+    {
+        const string en = """{"strings":{"module.sdcard.upload":"Upload","module.sdcard.free":"{0} free"}}""";
+        const string ru = """{"strings":{"module.sdcard.upload":"Загрузить","module.sdcard.free":"свободно {0}"}}""";
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Responder = Storage([]);
+        await vm.RefreshAsync();
+        var previous = LocalizationService.Current;
+
+        try
+        {
+            Assert.Equal("Upload", vm.UploadLabel);
+            LocalizationService.Current = new LocalizationService(
+                new MemoryStream(System.Text.Encoding.UTF8.GetBytes(en)), "ru",
+                new MemoryStream(System.Text.Encoding.UTF8.GetBytes(ru)));
+            vm.RefreshLocalization();
+
+            Assert.Equal("Загрузить", vm.UploadLabel);
+            Assert.Equal("свободно 2.10 GB", vm.FreeSpaceText);
+        }
+        finally
+        {
+            LocalizationService.Current = previous;
+            vm.RefreshLocalization();
+        }
     }
 
     [Fact]

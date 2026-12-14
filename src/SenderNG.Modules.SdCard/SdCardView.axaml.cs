@@ -36,19 +36,36 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 using Avalonia.Controls;
 using Avalonia.Input;
+using SenderNG.Modules.SdCard.Core;
 using SenderNG.Modules.SdCard.ViewModels;
 
 namespace SenderNG.Modules.SdCard;
 
 public partial class SdCardView : UserControl
 {
-    public SdCardView() => InitializeComponent();
+    public SdCardView()
+    {
+        InitializeComponent();
+        // The app applies the saved language after the UI is built, so re-read the
+        // labels whenever the flyout is (re)attached.
+        AttachedToVisualTree += (_, _) => (DataContext as SdCardViewModel)?.RefreshLocalization();
+        DataContextChanged += (_, _) => (DataContext as SdCardViewModel)?.RefreshLocalization();
+    }
 
-    /// <summary>Double-clicking a program downloads it into the Program tab (the
-    /// operator still presses Start — the sender owns the cycle).</summary>
+    /// <summary>A double-click opens a folder (or "..") and, for a file, downloads it
+    /// into the Program tab (the operator still presses Start — the sender owns the cycle).</summary>
     private void OnFileDoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (DataContext is SdCardViewModel vm && vm.DownloadToRunCommand.CanExecute(null))
+        if (DataContext is not SdCardViewModel vm)
+            return;
+
+        var entry = (e.Source as Control)?.DataContext as SdCardEntry ?? vm.SelectedFile;
+        if (entry is { IsDirectory: true })
+        {
+            _ = vm.NavigateAsync(entry);
+            return;
+        }
+        if (vm.DownloadToRunCommand.CanExecute(null))
             vm.DownloadToRunCommand.Execute(null);
     }
 }
