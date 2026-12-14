@@ -196,6 +196,37 @@ public sealed class SdCardClient : IDisposable
         }, ct);
 
     /// <summary>
+    /// Uploads a local file to the controller's storage over YModem, into the
+    /// controller's current working directory. Requires the YM capability (the
+    /// firmware advertises it only when the active stream supports byte writes) and
+    /// a transport with a raw byte channel; while the transfer runs the service's
+    /// line reader and status poll are stopped.
+    /// </summary>
+    public Task UploadAsync(string localPath, string remoteName,
+        IProgress<double>? progress = null, CancellationToken ct = default) =>
+        RunAsync(async () =>
+        {
+            var info = new FileInfo(localPath);
+            if (!info.Exists)
+                throw new FileNotFoundException("The file to upload does not exist.", localPath);
+            if (!_grbl.Capabilities.HasYModemUpload)
+                throw new NotSupportedException("The controller does not accept uploads (YModem disabled).");
+            if (!SdCardProtocol.IsValidUploadName(remoteName))
+                throw new ArgumentException(
+                    "The file name cannot be written to the controller's storage.", nameof(remoteName));
+
+            var channel = await _grbl.OpenByteChannelAsync(ct).ConfigureAwait(false)
+                ?? throw new NotSupportedException("This connection cannot carry a raw byte transfer.");
+            await using (channel)
+            {
+                await using var content = info.OpenRead();
+                await YModemSender.UploadAsync(channel, remoteName, content, info.Length, progress, ct)
+                    .ConfigureAwait(false);
+            }
+            return true;
+        }, ct);
+
+    /// <summary>
     /// Dump a file and hand it to the host's Open gate ("download to run"). The
     /// shell parses/validates it and loads it into the Program tab; the operator
     /// starts the run, so the sender keeps owning the cycle.

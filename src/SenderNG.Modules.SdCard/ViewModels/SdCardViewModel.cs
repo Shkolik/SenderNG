@@ -75,6 +75,8 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
     private bool _progressIndeterminate = true;
     private SdCardEntry? _selectedFile;
     private SdCardEntry? _pendingDelete;
+    private string? _pendingUploadPath;
+    private string? _pendingUploadName;
     private CancellationTokenSource? _cts;
     private bool _disposed;
 
@@ -89,11 +91,14 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         _showAllFiles = settings.Load().ShowAllFiles;
 
         RefreshCommand = NewCommand(RefreshAsync, CanRefresh);
+        UploadCommand = NewCommand(UploadAsync, CanUpload);
         DownloadCommand = NewCommand(DownloadAsync, CanDownload);
         DownloadToRunCommand = NewCommand(DownloadToRunAsync, CanDownloadToRun);
         DeleteCommand = NewCommand(BeginDelete, CanDelete);
         ConfirmDeleteCommand = NewCommand(ConfirmDeleteAsync, CanConfirmDelete);
         CancelDeleteCommand = NewCommand(CancelDelete, () => _pendingDelete is not null);
+        ConfirmUploadCommand = NewCommand(ConfirmUploadAsync, () => _pendingUploadPath is not null);
+        CancelUploadCommand = NewCommand(CancelUpload, () => _pendingUploadPath is not null);
         CancelOperationCommand = NewCommand(CancelOperation, () => _busy);
 
         _stateSubscription = grbl.State.Subscribe(_ => UiThread.Post(OnMachineStateChanged));
@@ -111,11 +116,14 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
     public ObservableCollection<SdCardEntry> Files { get; } = [];
 
     public ICommand RefreshCommand { get; }
+    public ICommand UploadCommand { get; }
     public ICommand DownloadCommand { get; }
     public ICommand DownloadToRunCommand { get; }
     public ICommand DeleteCommand { get; }
     public ICommand ConfirmDeleteCommand { get; }
     public ICommand CancelDeleteCommand { get; }
+    public ICommand ConfirmUploadCommand { get; }
+    public ICommand CancelUploadCommand { get; }
     public ICommand CancelOperationCommand { get; }
 
     /// <summary>Connected controller advertises a browsable file system.</summary>
@@ -212,13 +220,26 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         ? string.Empty
         : LocText.Format("module.sdcard.deletePrompt", "Delete {0}? This cannot be undone.", _pendingDelete.Path);
 
+    // ---- upload overwrite confirmation ----------------------------------
+
+    /// <summary>An upload that would replace an existing file asks first: YModem
+    /// opens the name with truncation, so a silent overwrite is data loss.</summary>
+    public bool IsUploadConfirmVisible => _pendingUploadPath is not null;
+
+    public string UploadPromptText => _pendingUploadName is null
+        ? string.Empty
+        : LocText.Format("module.sdcard.uploadPrompt",
+            "A file named {0} already exists on the controller. Replace it?", _pendingUploadName);
+
     // ---- localized labels (plugin views cannot use the {Loc} markup) ------
 
     public string RefreshLabel => LocText.Resolve("module.sdcard.refresh", "Refresh");
+    public string UploadLabel => LocText.Resolve("module.sdcard.upload", "Upload…");
     public string DownloadLabel => LocText.Resolve("module.sdcard.download", "Download…");
     public string DownloadToRunLabel => LocText.Resolve("module.sdcard.downloadToRun", "Download to run");
     public string DeleteLabel => LocText.Resolve("module.sdcard.delete", "Delete");
     public string ConfirmDeleteLabel => LocText.Resolve("module.sdcard.confirmDelete", "Delete");
+    public string ConfirmUploadLabel => LocText.Resolve("module.sdcard.confirmUpload", "Upload");
     public string CancelLabel => LocText.Resolve("module.sdcard.cancel", "Cancel");
     public string CancelOperationLabel => LocText.Resolve("module.sdcard.cancelOperation", "Cancel");
     public string ShowAllLabel => LocText.Resolve("module.sdcard.showAll", "Show all file types");
@@ -340,6 +361,106 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         RaiseCommandStates();
     }
 
+    // ---- upload ----------------------------------------------------------
+
+    private async Task UploadAsync()
+    {
+        if (_fileDialogs is null)
+        {
+            SetState(LocText.Resolve("module.sdcard.uploadNoDialog",
+                "Upload: no file dialog service available."));
+            return;
+        }
+
+        var path = await _fileDialogs.OpenFileAsync(
+            LocText.Resolve("module.sdcard.uploadTitle", "Upload file to controller"),
+            "G-code (*.nc;*.ngc;*.gcode;*.gco;*.tap;*.txt)|*.nc;*.ngc;*.gcode;*.gco;*.tap;*.txt",
+            "All files (*.*)|*.*");
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        var name = Path.GetFileName(path);
+        if (!SdCardProtocol.IsValidUploadName(name))
+        {
+            SetState(LocText.Format("module.sdcard.uploadInvalidName",
+                "{0} cannot be written to the controller: names are limited to 40 ASCII characters and cannot contain ? ~ ! | : / \\.",
+                name));
+            return;
+        }
+
+        // YModem truncates an existing name, so an overwrite is confirmed first.
+        if (Files.Any(file => !file.IsDirectory &&
+                              file.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        {
+            BeginUploadConfirm(path, name);
+            return;
+        }
+
+        await RunUploadAsync(path, name);
+    }
+
+    private void BeginUploadConfirm(string path, string name)
+    {
+        _pendingUploadPath = path;
+        _pendingUploadName = name;
+        OnPropertyChanged(nameof(IsUploadConfirmVisible));
+        OnPropertyChanged(nameof(UploadPromptText));
+        RaiseCommandStates();
+    }
+
+    private void CancelUpload()
+    {
+        if (_pendingUploadPath is null)
+            return;
+        _pendingUploadPath = null;
+        _pendingUploadName = null;
+        OnPropertyChanged(nameof(IsUploadConfirmVisible));
+        OnPropertyChanged(nameof(UploadPromptText));
+        RaiseCommandStates();
+    }
+
+    private async Task ConfirmUploadAsync()
+    {
+        var path = _pendingUploadPath;
+        var name = _pendingUploadName;
+        _pendingUploadPath = null;
+        _pendingUploadName = null;
+        OnPropertyChanged(nameof(IsUploadConfirmVisible));
+        OnPropertyChanged(nameof(UploadPromptText));
+        RaiseCommandStates();
+
+        if (path is not null && name is not null)
+            await RunUploadAsync(path, name);
+    }
+
+    private async Task RunUploadAsync(string path, string name)
+    {
+        var length = new FileInfo(path).Length;
+        await RunAsync(
+            LocText.Format("module.sdcard.uploading", "Uploading {0}…", name),
+            async ct =>
+            {
+                var progress = MakeUploadProgress(length);
+                await _client.UploadAsync(path, name, progress, ct).ConfigureAwait(false);
+                await RefreshCoreAsync(ct).ConfigureAwait(false);
+
+                // A file outside the firmware's CNC whitelist exists on the card but
+                // the filtered listing hides it — say so instead of looking failed.
+                SetState(!_showAllFiles && !SdCardProtocol.IsListedFileType(name)
+                    ? LocText.Format("module.sdcard.uploadedHidden",
+                        "Uploaded {0}. The filtered list hides its file type — enable \"Show all file types\" to see it.",
+                        name)
+                    : LocText.Format("module.sdcard.uploaded", "Uploaded {0}.", name));
+            });
+    }
+
+    private Progress<double> MakeUploadProgress(long totalBytes) =>
+        new(fraction => UiThread.Post(() =>
+        {
+            IsProgressIndeterminate = false;
+            ProgressValue = Math.Clamp(fraction * 100, 0, 100);
+        }));
+
     private void CancelDelete()
     {
         if (_pendingDelete is null)
@@ -385,6 +506,9 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
     private bool CanDownload() =>
         !_busy && _client.IsMachineReady && _selectedFile is { IsDirectory: false, IsUnusable: false };
 
+    private bool CanUpload() =>
+        !_busy && _client.IsMachineReady && _client.CanUpload;
+
     private bool CanDownloadToRun() =>
         !_busy && _client.IsMachineReady && _selectedFile is { IsRunnable: true };
 
@@ -396,11 +520,14 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
     private void RaiseCommandStates()
     {
         (RefreshCommand as DelegateCommand)?.RaiseCanExecuteChanged();
+        (UploadCommand as DelegateCommand)?.RaiseCanExecuteChanged();
         (DownloadCommand as DelegateCommand)?.RaiseCanExecuteChanged();
         (DownloadToRunCommand as DelegateCommand)?.RaiseCanExecuteChanged();
         (DeleteCommand as DelegateCommand)?.RaiseCanExecuteChanged();
         (ConfirmDeleteCommand as DelegateCommand)?.RaiseCanExecuteChanged();
         (CancelDeleteCommand as DelegateCommand)?.RaiseCanExecuteChanged();
+        (ConfirmUploadCommand as DelegateCommand)?.RaiseCanExecuteChanged();
+        (CancelUploadCommand as DelegateCommand)?.RaiseCanExecuteChanged();
         (CancelOperationCommand as DelegateCommand)?.RaiseCanExecuteChanged();
     }
 

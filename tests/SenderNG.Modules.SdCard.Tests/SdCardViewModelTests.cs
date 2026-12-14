@@ -53,13 +53,13 @@ public class SdCardViewModelTests : IDisposable
     }
 
     private (FakeGrblService Grbl, FakeProgramHost Host, SdCardClient Client,
-        SdCardSettingsStore Settings, SdCardViewModel Vm) Make()
+        SdCardSettingsStore Settings, SdCardViewModel Vm) Make(IFileDialogService? dialogs = null)
     {
         var grbl = new FakeGrblService();
         var host = new FakeProgramHost();
         var client = new SdCardClient(grbl, host);
         var settings = new SdCardSettingsStore(new SettingsService(_settingsDir));
-        var vm = new SdCardViewModel(grbl, client, settings);
+        var vm = new SdCardViewModel(grbl, client, settings, dialogs);
         return (grbl, host, client, settings, vm);
     }
 
@@ -153,6 +153,7 @@ public class SdCardViewModelTests : IDisposable
         var (grbl, _, _, _, vm) = Make();
         grbl.Responder = Storage(["[FILE:/job.nc|SIZE:1]"]);
         await vm.RefreshAsync();
+        Assert.True(vm.Files.Count > 0, $"refresh produced no files: '{vm.StateText}'");
         vm.SelectedFile = vm.Files.Single(f => f.Name == "job.nc");
 
         grbl.PushState(state => state.Status = "Run");
@@ -274,6 +275,133 @@ public class SdCardViewModelTests : IDisposable
         await vm.RefreshAsync();
 
         Assert.Contains("Storage unavailable", vm.StateText);
+    }
+
+    [Fact]
+    public async Task Uploading_onto_an_existing_name_asks_before_overwriting()
+    {
+        var dialogs = new FakeFileDialogs();
+        var (grbl, _, _, _, vm) = Make(dialogs);
+        var channel = new ScriptedByteChannel();
+        channel.EnqueueReply(0x06, 0x43, 0x06, 0x06, 0x43);
+        grbl.ByteChannel = channel;
+        grbl.Responder = Storage(["[FILE:/job.nc|SIZE:1]"]);
+        await vm.RefreshAsync();
+
+        var directory = TempDirectory();
+        var path = Path.Combine(directory, "job.nc");
+        await File.WriteAllTextAsync(path, "G0 X1\n", TestContext.Current.CancellationToken);
+        dialogs.OpenPath = path;
+
+        try
+        {
+            vm.UploadCommand.Execute(null);
+            await WaitUntil(() => vm.IsUploadConfirmVisible);
+
+            Assert.Contains("already exists", vm.UploadPromptText);
+            Assert.Equal(0, grbl.ByteChannelsOpened); // nothing written before the answer
+
+            vm.ConfirmUploadCommand.Execute(null);
+            await WaitUntil(() => vm.StateText.Contains("Uploaded", StringComparison.Ordinal));
+
+            Assert.Equal(1, grbl.ByteChannelsOpened);
+            Assert.False(vm.IsUploadConfirmVisible);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Cancelling_the_overwrite_prompt_never_uploads()
+    {
+        var dialogs = new FakeFileDialogs();
+        var (grbl, _, _, _, vm) = Make(dialogs);
+        grbl.Responder = Storage(["[FILE:/job.nc|SIZE:1]"]);
+        await vm.RefreshAsync();
+
+        var directory = TempDirectory();
+        var path = Path.Combine(directory, "job.nc");
+        await File.WriteAllTextAsync(path, "G0 X1\n", TestContext.Current.CancellationToken);
+        dialogs.OpenPath = path;
+
+        try
+        {
+            vm.UploadCommand.Execute(null);
+            await WaitUntil(() => vm.IsUploadConfirmVisible);
+            vm.CancelUploadCommand.Execute(null);
+
+            Assert.False(vm.IsUploadConfirmVisible);
+            Assert.Equal(0, grbl.ByteChannelsOpened);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_new_name_uploads_without_a_prompt()
+    {
+        var dialogs = new FakeFileDialogs();
+        var (grbl, _, _, _, vm) = Make(dialogs);
+        var channel = new ScriptedByteChannel();
+        channel.EnqueueReply(0x06, 0x43, 0x06, 0x06, 0x43);
+        grbl.ByteChannel = channel;
+        grbl.Responder = Storage([]);
+        await vm.RefreshAsync();
+
+        var directory = TempDirectory();
+        var path = Path.Combine(directory, "fresh.nc");
+        await File.WriteAllTextAsync(path, "G0 X1\n", TestContext.Current.CancellationToken);
+        dialogs.OpenPath = path;
+
+        try
+        {
+            vm.UploadCommand.Execute(null);
+            await WaitUntil(() => vm.StateText.Contains("Uploaded", StringComparison.Ordinal));
+
+            Assert.False(vm.IsUploadConfirmVisible);
+            Assert.Equal(1, grbl.ByteChannelsOpened);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task An_unsafe_upload_name_is_refused_before_any_transfer()
+    {
+        var dialogs = new FakeFileDialogs();
+        var (grbl, _, _, _, vm) = Make(dialogs);
+        grbl.Responder = Storage([]);
+        await vm.RefreshAsync();
+
+        var directory = TempDirectory();
+        var path = Path.Combine(directory, new string('a', 45) + ".nc");
+        await File.WriteAllTextAsync(path, "G0 X1\n", TestContext.Current.CancellationToken);
+        dialogs.OpenPath = path;
+
+        try
+        {
+            vm.UploadCommand.Execute(null);
+            await WaitUntil(() => vm.StateText.Contains("cannot be written", StringComparison.Ordinal));
+
+            Assert.Equal(0, grbl.ByteChannelsOpened);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private static string TempDirectory()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "sdcard-vm-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        return directory;
     }
 
     private static async Task WaitUntil(Func<bool> condition, int timeoutMs = 3000)

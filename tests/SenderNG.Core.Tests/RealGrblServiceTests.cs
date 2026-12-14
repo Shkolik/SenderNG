@@ -33,6 +33,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 
 using System.Threading.Channels;
+using System.Collections.Concurrent;
 using CNC.Core.Abstractions;
 using CNC.Core.Services;
 
@@ -43,9 +44,11 @@ namespace SenderNG.Core.Tests;
 /// <see cref="Enqueue"/> and capture written lines via <see cref="Sent"/>. The
 /// reader task drives <see cref="ReadLineAsync"/> off an unbounded channel.
 /// </summary>
-public sealed class FakeGrblTransport : IGrblTransport, IPortPresenceCheck
+public sealed class FakeGrblTransport : IGrblByteTransport, IPortPresenceCheck
 {
     private readonly Channel<string> _inbound = Channel.CreateUnbounded<string>();
+    private readonly ConcurrentQueue<byte> _inboundBytes = new();
+    private readonly List<byte> _writtenBytes = [];
     private readonly List<string> _writtenLines = [];
     private readonly object _writtenGate = new();
     private bool _open;
@@ -201,6 +204,34 @@ public sealed class FakeGrblTransport : IGrblTransport, IPortPresenceCheck
         lock (_writtenGate) _writtenRawBytes.Add(((char)b).ToString());
         if (b == 0x3F)
             OnStatusRequest?.Invoke(); // '?' — realtime status request
+    }
+
+    // ---- raw byte mode (byte-channel handover tests) ---------------------
+
+    /// <summary>Queues one raw reply byte for a byte session (YModem ACK/NAK/'C').</summary>
+    public void EnqueueByte(byte value) => _inboundBytes.Enqueue(value);
+
+    /// <summary>Bytes written through the raw channel.</summary>
+    public IReadOnlyList<byte> WrittenBytes
+    {
+        get { lock (_writtenGate) return _writtenBytes.ToArray(); }
+    }
+
+    public Task WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
+    {
+        lock (_writtenGate) _writtenBytes.AddRange(data.ToArray());
+        return Task.CompletedTask;
+    }
+
+    public Task<int> ReadByteAsync(TimeSpan timeout, CancellationToken cancellationToken = default) =>
+        Task.FromResult(_inboundBytes.TryDequeue(out var value) ? value : -1);
+
+    public void DiscardInput()
+    {
+        while (_inboundBytes.TryDequeue(out _))
+        {
+            // discard
+        }
     }
 
     public void Dispose() => Close();

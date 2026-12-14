@@ -246,4 +246,74 @@ public class SdCardClientTests
 
         Assert.Equal("/sub", await client.ReadWorkingDirectoryAsync(Ct));
     }
+
+    [Fact]
+    public async Task Upload_streams_the_file_over_the_byte_channel()
+    {
+        var (grbl, _, client) = Make();
+        var channel = new ScriptedByteChannel();
+        channel.EnqueueReply(0x06, 0x43, 0x06, 0x06, 0x43); // ACK C, ACK, ACK C
+        grbl.ByteChannel = channel;
+
+        var path = Path.Combine(Path.GetTempPath(), "sdcard-upload-" + Guid.NewGuid().ToString("N") + ".nc");
+        await File.WriteAllTextAsync(path, "G0 X1\n", Ct);
+        try
+        {
+            await client.UploadAsync(path, "job.nc", null, Ct);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+
+        Assert.Equal(1, grbl.ByteChannelsOpened);
+        Assert.Equal(0x04, channel.Written[^1]); // EOT
+        Assert.Contains((byte)'j', channel.Written);
+    }
+
+    [Fact]
+    public async Task Upload_is_refused_when_ymodem_is_not_advertised()
+    {
+        var (grbl, _, client) = Make();
+        grbl.Capabilities = grbl.Capabilities with { HasYModemUpload = false };
+
+        await Assert.ThrowsAsync<NotSupportedException>(() =>
+            client.UploadAsync(Path.GetTempFileName(), "job.nc", null, Ct));
+    }
+
+    [Fact]
+    public async Task Upload_refuses_a_name_the_controller_cannot_store()
+    {
+        var (_, _, client) = Make();
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            client.UploadAsync(Path.GetTempFileName(), "bad:name.nc", null, Ct));
+    }
+
+    [Fact]
+    public async Task Upload_reports_a_missing_local_file()
+    {
+        var (_, _, client) = Make();
+
+        await Assert.ThrowsAsync<FileNotFoundException>(() =>
+            client.UploadAsync(Path.Combine(Path.GetTempPath(), "nope-" + Guid.NewGuid().ToString("N")),
+                "job.nc", null, Ct));
+    }
+
+    [Fact]
+    public async Task Upload_reports_a_transport_without_byte_mode()
+    {
+        var (grbl, _, client) = Make();
+        var path = Path.GetTempFileName();
+        try
+        {
+            await Assert.ThrowsAsync<NotSupportedException>(() =>
+                client.UploadAsync(path, "job.nc", null, Ct));
+            Assert.Equal(1, grbl.ByteChannelsOpened);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

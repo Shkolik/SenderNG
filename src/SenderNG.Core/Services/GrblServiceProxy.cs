@@ -148,6 +148,9 @@ public class GrblServiceProxy : IGrblService, IGrblSettingsProvider
         bool quiet = false) =>
         _inner.ExchangeAsync(command, isLast, timeout, cancellationToken, quiet);
 
+    public Task<IGrblByteChannel?> OpenByteChannelAsync(CancellationToken cancellationToken = default) =>
+        _inner.OpenByteChannelAsync(cancellationToken);
+
     public void SendRealtime(byte code) => _inner.SendRealtime(code);
 
     public Task<IReadOnlyList<string>> GetSettingLinesAsync() =>

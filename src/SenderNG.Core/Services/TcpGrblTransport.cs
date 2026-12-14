@@ -46,7 +46,7 @@ namespace CNC.Core.Services;
 /// line-buffered so status reports and command replies flow through
 /// <see cref="RealGrblService"/> unchanged.
 /// </summary>
-public sealed class TcpGrblTransport : IGrblTransport, IPortPresenceCheck
+public sealed class TcpGrblTransport : IGrblByteTransport, IPortPresenceCheck
 {
     private const int DefaultPort = 23;
 
@@ -113,7 +113,9 @@ public sealed class TcpGrblTransport : IGrblTransport, IPortPresenceCheck
 
         _client = client;
         _stream = client.GetStream();
-        _reader = new StreamReader(_stream, Encoding.UTF8);
+        // leaveOpen: the reader is recreated when a byte session discards buffered
+        // input; disposing it must not close the socket.
+        _reader = new StreamReader(_stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 1024, leaveOpen: true);
     }
 
     public void Close()
@@ -144,6 +146,72 @@ public sealed class TcpGrblTransport : IGrblTransport, IPortPresenceCheck
         if (stream is null || _client is not { Connected: true })
             throw new InvalidOperationException("Not connected.");
         stream.WriteByte(b);
+    }
+
+    // ---- raw byte mode (YModem upload) ----------------------------------
+
+    public Task WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
+    {
+        var stream = _stream;
+        if (stream is null || _client is not { Connected: true })
+            throw new InvalidOperationException("Not connected.");
+        return stream.WriteAsync(data, cancellationToken).AsTask();
+    }
+
+    public async Task<int> ReadByteAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
+    {
+        var stream = _stream;
+        if (stream is null || _client is not { Connected: true })
+            return -1;
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(timeout);
+        try
+        {
+            var buffer = new byte[1];
+            var read = await stream.ReadAsync(buffer.AsMemory(), deadline.Token).ConfigureAwait(false);
+            return read == 0 ? -1 : buffer[0];
+        }
+        catch (OperationCanceledException)
+        {
+            return -1;
+        }
+        catch (IOException)
+        {
+            return -1;
+        }
+        catch (ObjectDisposedException)
+        {
+            return -1;
+        }
+    }
+
+    /// <summary>
+    /// Drops buffered input: the <see cref="StreamReader"/> may hold bytes it read
+    /// ahead, so it is replaced, and the socket's own buffer is drained.
+    /// </summary>
+    public void DiscardInput()
+    {
+        try
+        {
+            _reader?.Dispose();
+            _reader = _stream is null ? null : new StreamReader(
+                _stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 1024, leaveOpen: true);
+
+            if (_client is { Connected: true } && _stream is not null)
+            {
+                var drain = new byte[256];
+                while (_client.Client.Available > 0 && _stream.Read(drain, 0, Math.Min(drain.Length, _client.Client.Available)) > 0)
+                {
+                    // discard
+                }
+            }
+        }
+        catch
+        {
+            // Best effort: a failed drain just leaves stale bytes for the protocol's
+            // own retry path.
+        }
     }
 
     public async Task<string?> ReadLineAsync(CancellationToken ct)

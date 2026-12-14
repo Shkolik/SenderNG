@@ -67,6 +67,11 @@ internal sealed class FakeGrblService : IGrblService
     /// <summary>Answers a command; returning null means "no reply lines, ok".</summary>
     public Func<string, GrblExchangeResult?>? Responder { get; set; }
 
+    /// <summary>The raw byte channel an upload will use (null = no byte mode).</summary>
+    public IGrblByteChannel? ByteChannel { get; set; }
+
+    public int ByteChannelsOpened { get; private set; }
+
     public Task ConnectAsync(string port)
     {
         IsConnected = true;
@@ -85,8 +90,14 @@ internal sealed class FakeGrblService : IGrblService
 
     public IObservable<MachineState> State => _state;
 
+    public Task<IGrblByteChannel?> OpenByteChannelAsync(CancellationToken cancellationToken = default)
+    {
+        ByteChannelsOpened++;
+        return Task.FromResult(ByteChannel);
+    }
+
     public Task<GrblExchangeResult> ExchangeAsync(string command, Func<string, bool> isLast,
-        TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+        TimeSpan? timeout = null, CancellationToken cancellationToken = default, bool quiet = false)
     {
         Sent.Add(command);
         var reply = Responder?.Invoke(command) ?? new GrblExchangeResult([], "ok");
@@ -109,6 +120,59 @@ internal sealed class FakeGrblService : IGrblService
         to.SdStreamProgress = from.SdStreamProgress;
         to.IsHomed = from.IsHomed;
     }
+}
+
+/// <summary>
+/// Byte channel that hands out scripted reply bytes (ACK/NAK/CAN/'C') and records
+/// everything written — enough to drive the YModem state machine without hardware.
+/// </summary>
+internal sealed class ScriptedByteChannel : IGrblByteChannel
+{
+    private readonly Queue<int> _replies = new();
+
+    public List<byte> Written { get; } = [];
+
+    public void EnqueueReply(params int[] bytes)
+    {
+        foreach (var value in bytes)
+            _replies.Enqueue(value);
+    }
+
+    public Task WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
+    {
+        Written.AddRange(data.ToArray());
+        return Task.CompletedTask;
+    }
+
+    public Task<int> ReadByteAsync(TimeSpan timeout, CancellationToken cancellationToken = default) =>
+        Task.FromResult(_replies.Count > 0 ? _replies.Dequeue() : -1);
+
+    public void DiscardInput() { }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
+
+/// <summary>Records the paths the module asks the user to pick.</summary>
+internal sealed class FakeFileDialogs : IFileDialogService
+{
+    public string? OpenPath { get; set; }
+    public string? SavePath { get; set; }
+    public string? LastOpenTitle { get; private set; }
+    public string? LastSaveTitle { get; private set; }
+
+    public Task<string?> OpenFileAsync(string title, params string[] filters)
+    {
+        LastOpenTitle = title;
+        return Task.FromResult(OpenPath);
+    }
+
+    public Task<string?> SaveFileAsync(string title, string suggestedFileName, params string[] filters)
+    {
+        LastSaveTitle = title;
+        return Task.FromResult(SavePath);
+    }
+
+    public Task ShowErrorAsync(string title, string message) => Task.CompletedTask;
 }
 
 /// <summary>Records what the module asked the host to load.</summary>

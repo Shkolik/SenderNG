@@ -50,7 +50,7 @@ namespace CNC.Core.Services;
 /// <see cref="SerialLineBuffer.MaxLineLength"/> with no terminator is dropped
 /// up to the next <c>'\n'</c> rather than stalling the read path.
 /// </summary>
-public sealed class SerialGrblTransport : IGrblTransport, IPortPresenceCheck
+public sealed class SerialGrblTransport : IGrblByteTransport, IPortPresenceCheck
 {
     private const int PollDelayMs = 10;
     private const int DefaultBaudRate = 115200;
@@ -222,6 +222,64 @@ public sealed class SerialGrblTransport : IGrblTransport, IPortPresenceCheck
         if (port is not { IsOpen: true })
             throw new InvalidOperationException("Not connected.");
         port.Write(new[] { b }, 0, 1);
+    }
+
+    // ---- raw byte mode (YModem upload) ----------------------------------
+
+    /// <summary>Writes raw bytes with no terminator (a YModem frame).</summary>
+    public async Task WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
+    {
+        var port = _port;
+        if (port is not { IsOpen: true })
+            throw new InvalidOperationException("Not connected.");
+
+        await port.BaseStream.WriteAsync(data, cancellationToken).ConfigureAwait(false);
+        await port.BaseStream.FlushAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The byte's reply window: -1 when nothing arrived within it.</summary>
+    public async Task<int> ReadByteAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
+    {
+        var port = _port;
+        if (port is not { IsOpen: true })
+            return -1;
+
+        var deadline = DateTime.UtcNow + timeout;
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                if (port.BytesToRead > 0)
+                {
+                    var value = port.ReadByte();
+                    if (value >= 0)
+                        return value;
+                }
+                if (DateTime.UtcNow >= deadline)
+                    return -1;
+                await Task.Delay(5, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return -1;
+        }
+        catch (IOException)
+        {
+            return -1;
+        }
+        catch (InvalidOperationException)
+        {
+            return -1;
+        }
+        return -1;
+    }
+
+    /// <summary>Drops line-buffered and driver-buffered input before a binary session.</summary>
+    public void DiscardInput()
+    {
+        _line.Clear();
+        try { _port?.DiscardInBuffer(); } catch { /* best effort */ }
     }
 
     public async Task<string?> ReadLineAsync(CancellationToken ct)

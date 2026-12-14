@@ -63,6 +63,9 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
     private readonly Queue<IMessageWaiter> _waiters = new();
 
     private CancellationTokenSource? _cts;
+    // The consumer loop's own token, linked to the session: cancelling it pauses
+    // line reading (byte-channel handover) without tearing the session down.
+    private CancellationTokenSource? _readLoopCts;
     private string? _connectionTarget;
     private Task? _consumerTask;
     private Timer? _pollTimer;
@@ -72,6 +75,7 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
     // ReceivedLines (the console). Counter, not a flag, so overlapping quiet
     // exchanges can never un-quiet each other.
     private int _quietExchanges;
+    private int _byteChannelActive;
     private int _disconnecting;
     private int _pollIntervalMs = 200;
     private int _healthCheckIntervalMs = 1000;
@@ -244,7 +248,7 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         // the old reader would then police the new session.
         var session = new CancellationTokenSource();
         _cts = session;
-        _consumerTask = Task.Run(() => ConsumerLoopAsync(session));
+        StartConsumer(session);
 
         // The DTR-at-open reset reboots Arduino-style boards through their AVR
         // bootloader; writing ANY bytes during the bootloader window can stall the
@@ -743,6 +747,7 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         if (_cts is null)
             throw new InvalidOperationException("Not connected.");
         ThrowIfControllerJobActive();
+        ThrowIfByteChannelActive();
         // The poller stays active: grbl answers '?' as a realtime command even
         // while executing $H or a long MDI move, and those status reports are
         // what keep the silence-based CommandTimeout from firing spuriously.
@@ -764,6 +769,7 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         if (_cts is null)
             throw new InvalidOperationException("Not connected.");
         ThrowIfControllerJobActive();
+        ThrowIfByteChannelActive();
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cts.Token);
         var reply = await SendCoreAsync(line, linked.Token, throwOnError: false);
@@ -868,6 +874,115 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         if (_subject.Value.SdStreamFile is not null)
             throw new InvalidOperationException(
                 "The controller is running its own file job; only hold, resume and stop are available.");
+    }
+
+    private void ThrowIfByteChannelActive()
+    {
+        if (Volatile.Read(ref _byteChannelActive) != 0)
+            throw new InvalidOperationException("A raw byte session is in progress.");
+    }
+
+    /// <summary>
+    /// Hands the read side over to a binary protocol (YModem). The poller is
+    /// suspended and the line reader stopped (and awaited) so exactly one owner
+    /// reads the transport; disposing the channel restores both and asks for a
+    /// fresh status report so the DRO recovers immediately. Refused while a
+    /// command is pending — its reply would be eaten by the caller.
+    /// </summary>
+    public async Task<IGrblByteChannel?> OpenByteChannelAsync(CancellationToken cancellationToken = default)
+    {
+        if (!IsConnected || _cts is null)
+            throw new InvalidOperationException("Not connected.");
+        if (_transport is not IGrblByteTransport byteTransport)
+            return null;
+        if (Interlocked.CompareExchange(ref _byteChannelActive, 1, 0) != 0)
+            throw new InvalidOperationException("A raw byte session is already in progress.");
+
+        lock (_gate)
+        {
+            if (_waiters.Count > 0)
+            {
+                Interlocked.Exchange(ref _byteChannelActive, 0);
+                throw new InvalidOperationException(
+                    "Cannot start a raw byte session while a command is waiting for its reply.");
+            }
+        }
+
+        _pollerSuspended = true;
+        var readLoop = _readLoopCts;
+        readLoop?.Cancel();
+        var consumer = _consumerTask;
+        if (consumer is not null)
+        {
+            try
+            {
+                await consumer.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                // A reader wedged on a dead port: the byte session will fail too,
+                // but the handover must not hang the caller.
+            }
+            catch (OperationCanceledException)
+            {
+                Interlocked.Exchange(ref _byteChannelActive, 0);
+                _pollerSuspended = false;
+                throw;
+            }
+        }
+
+        readLoop?.Dispose();
+        if (ReferenceEquals(_readLoopCts, readLoop))
+            _readLoopCts = null;
+
+        byteTransport.DiscardInput();
+        return new ByteChannel(this, byteTransport);
+    }
+
+    private void CloseByteChannel()
+    {
+        if (Interlocked.Exchange(ref _byteChannelActive, 0) == 0)
+            return;
+
+        if (_transport is IGrblByteTransport byteTransport)
+        {
+            try { byteTransport.DiscardInput(); } catch { /* best effort */ }
+        }
+
+        _pollerSuspended = false;
+        var session = _cts;
+        if (session is null || !IsConnected || session.IsCancellationRequested)
+            return;
+
+        StartConsumer(session);
+        try
+        {
+            _transport.WriteByte(0x3F); // '?' — resync the state the handover missed
+        }
+        catch
+        {
+            // Best effort: the poller's next tick will ask again.
+        }
+    }
+
+    private sealed class ByteChannel(RealGrblService owner, IGrblByteTransport transport) : IGrblByteChannel
+    {
+        private int _disposed;
+
+        public Task WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default) =>
+            transport.WriteAsync(data, cancellationToken);
+
+        public Task<int> ReadByteAsync(TimeSpan timeout, CancellationToken cancellationToken = default) =>
+            transport.ReadByteAsync(timeout, cancellationToken);
+
+        public void DiscardInput() => transport.DiscardInput();
+
+        public ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+                owner.CloseByteChannel();
+            return ValueTask.CompletedTask;
+        }
     }
 
     private async Task<string> SendCoreAsync(string line, CancellationToken cancellationToken, bool throwOnError)
@@ -1245,23 +1360,35 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         await AwaitWaiterAsync(waiter, timeout, cts.Token);
     }
 
-    private async Task ConsumerLoopAsync(CancellationTokenSource session)
+    /// <summary>
+    /// Starts the line reader on its own linked token, so a byte-channel handover
+    /// can stop it and restart it without ending the session.
+    /// </summary>
+    private void StartConsumer(CancellationTokenSource session)
     {
-        var ct = session.Token;
+        var readLoop = CancellationTokenSource.CreateLinkedTokenSource(session.Token);
+        _readLoopCts = readLoop;
+        _consumerTask = Task.Run(() => ConsumerLoopAsync(session, readLoop.Token));
+    }
+
+    private async Task ConsumerLoopAsync(CancellationTokenSource session, CancellationToken readToken)
+    {
         // The consumer owns the port's read side unconditionally so the poller's
         // status reports are drained even when no command is pending. gbl processes
         // commands serially and answers in order, so the head waiter always matches
         // the currently-active command; status reports are parsed regardless.
-        while (!ct.IsCancellationRequested)
+        while (!readToken.IsCancellationRequested)
         {
             string? line;
             try
             {
-                line = await _transport.ReadLineAsync(ct);
+                line = await _transport.ReadLineAsync(readToken);
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            catch (OperationCanceledException) when (readToken.IsCancellationRequested)
             {
-                return; // deliberate disconnect (cts cancelled by Disconnect)
+                // Deliberate disconnect (session cancelled) or a byte-channel
+                // handover (read token cancelled alone): stop reading, not the session.
+                return;
             }
             catch (OperationCanceledException)
             {
@@ -1399,6 +1526,10 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             // IsConnected) deterministically report "Controller disconnected."
             IsConnected = false;
             _pollerSuspended = true;
+            // A byte-channel handover must not restore a dead session, and its read
+            // token must not keep the line reader alive after the transport closes.
+            Interlocked.Exchange(ref _byteChannelActive, 0);
+            _readLoopCts?.Cancel();
             _pollTimer?.Change(Timeout.Infinite, Timeout.Infinite);
             _pollTimer?.Dispose();
             _pollTimer = null;

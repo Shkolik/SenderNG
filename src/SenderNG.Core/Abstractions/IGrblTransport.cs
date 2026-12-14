@@ -89,6 +89,25 @@ public interface IGrblTransport : IDisposable
 }
 
 /// <summary>
+/// Optional capability on a transport: raw byte I/O for a binary protocol that
+/// cannot ride the line reader (grblHAL's YModem upload). The service hands the
+/// read side over to a <see cref="IGrblByteChannel"/> only while it owns it — the
+/// line reader is stopped first — so implementations may read from the same
+/// underlying stream without racing it.
+/// </summary>
+public interface IGrblByteTransport : IGrblTransport
+{
+    /// <summary>Writes raw bytes with no framing of any kind.</summary>
+    Task WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default);
+
+    /// <summary>Reads one byte, or -1 when nothing arrived within the timeout.</summary>
+    Task<int> ReadByteAsync(TimeSpan timeout, CancellationToken cancellationToken = default);
+
+    /// <summary>Drops buffered inbound bytes so a binary session starts clean.</summary>
+    void DiscardInput();
+}
+
+/// <summary>
 /// Optional capability on a transport: reports whether the underlying connection
 /// is still physically present — e.g. the serial port is still enumerated, or the
 /// TCP socket is still live. <see cref="RealGrblService"/> uses it to detect

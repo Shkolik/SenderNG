@@ -1,10 +1,12 @@
+
 /*
- * WebSocketGrblTransport.cs - grblHAL over a WebSocket
+ * WebSocketGrblTransport.cs - grbl line protocol over a WebSocket, with a raw byte mode
  */
 
 /*
 
 Copyright (c) 2026 Andrew Shkolik
+
 All rights reserved.
 
 Redistribution and use in source and binary forms, with or without modification,
@@ -36,6 +38,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 using System.Net.WebSockets;
 using System.Text;
+using System.Threading.Channels;
 using CNC.Core.Abstractions;
 
 namespace CNC.Core.Services;
@@ -51,13 +54,21 @@ namespace CNC.Core.Services;
 /// and split on <c>'\n'</c> (a controller may pack several lines into one message
 /// or split one line across fragments).
 /// </para>
+/// <para>
+/// Incoming data is drained by a single receive pump into a byte stream. Both the
+/// line reader and a raw byte channel (grblHAL's YModem upload — its WebSocket
+/// stream exposes <c>write_char</c>, so the firmware advertises YM) consume from
+/// it, which is why switching to a binary session never has to cancel a pending
+/// receive (cancelling one aborts the socket).
+/// </para>
 /// </summary>
-public sealed class WebSocketGrblTransport : IGrblTransport, IPortPresenceCheck
+public sealed class WebSocketGrblTransport : IGrblByteTransport, IPortPresenceCheck
 {
     private ClientWebSocket? _socket;
     private readonly SerialLineBuffer _line = new();
-    private readonly byte[] _readBuffer = new byte[4096];
     private readonly SemaphoreSlim _sendLock = new(1, 1);
+    private Channel<byte>? _incoming;
+    private CancellationTokenSource? _pumpCts;
 
     public bool IsOpen => _socket is { State: WebSocketState.Open };
 
@@ -118,6 +129,18 @@ public sealed class WebSocketGrblTransport : IGrblTransport, IPortPresenceCheck
         }
 
         _socket = socket;
+
+        // One pump owns the socket's read side and feeds the shared byte stream.
+        var incoming = Channel.CreateUnbounded<byte>(new UnboundedChannelOptions
+        {
+            SingleWriter = true,
+            SingleReader = false,
+            AllowSynchronousContinuations = false,
+        });
+        _incoming = incoming;
+        var pumpCts = new CancellationTokenSource();
+        _pumpCts = pumpCts;
+        _ = Task.Run(() => PumpAsync(socket, incoming.Writer, pumpCts.Token));
     }
 
     public async Task WriteLineAsync(string line)
@@ -169,6 +192,73 @@ public sealed class WebSocketGrblTransport : IGrblTransport, IPortPresenceCheck
         }
     }
 
+    // ---- raw byte mode (YModem upload) ----------------------------------
+
+    /// <summary>Writes raw bytes as one binary frame (no terminator, no text framing).</summary>
+    public async Task WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
+    {
+        var socket = _socket;
+        if (socket is not { State: WebSocketState.Open })
+            throw new InvalidOperationException("Not connected.");
+
+        await _sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(2));
+            try
+            {
+                await socket.SendAsync(data.ToArray(), WebSocketMessageType.Binary, true, timeout.Token)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                Close(); // a stalled socket must not be reused
+                throw new TimeoutException("Timed out sending to the WebSocket controller.");
+            }
+        }
+        finally
+        {
+            _sendLock.Release();
+        }
+    }
+
+    /// <summary>One byte from the shared stream, or -1 on the reply-window timeout.</summary>
+    public async Task<int> ReadByteAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
+    {
+        var incoming = _incoming;
+        if (incoming is null)
+            return -1;
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(timeout);
+        try
+        {
+            return await incoming.Reader.ReadAsync(deadline.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return -1;
+        }
+        catch (ChannelClosedException)
+        {
+            return -1;
+        }
+    }
+
+    /// <summary>Drops line-buffered and stream-buffered input before a binary session.</summary>
+    public void DiscardInput()
+    {
+        _line.Clear();
+        if (_incoming is { } incoming)
+        {
+            while (incoming.Reader.TryRead(out _))
+            {
+                // discard
+            }
+        }
+    }
+
     private async Task SendAsync(ClientWebSocket socket, byte[] bytes)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
@@ -185,10 +275,41 @@ public sealed class WebSocketGrblTransport : IGrblTransport, IPortPresenceCheck
         }
     }
 
+    /// <summary>
+    /// Single receive loop: every fragment lands in the shared byte stream, which
+    /// the line reader drains into <see cref="SerialLineBuffer"/> and a byte channel
+    /// reads one byte at a time. Ends when the socket closes or the transport does.
+    /// </summary>
+    private static async Task PumpAsync(ClientWebSocket socket, ChannelWriter<byte> writer, CancellationToken ct)
+    {
+        var buffer = new byte[4096];
+        try
+        {
+            while (!ct.IsCancellationRequested && socket.State == WebSocketState.Open)
+            {
+                var result = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), ct).ConfigureAwait(false);
+                if (result.MessageType == WebSocketMessageType.Close)
+                    break;
+
+                for (var i = 0; i < result.Count; i++)
+                    writer.TryWrite(buffer[i]);
+            }
+        }
+        catch
+        {
+            // Socket reset / remote close / aborted by Close(): the reader sees the
+            // completed channel and reports the disconnect.
+        }
+        finally
+        {
+            writer.TryComplete();
+        }
+    }
+
     public async Task<string?> ReadLineAsync(CancellationToken ct)
     {
-        var socket = _socket;
-        if (socket is null || socket.State != WebSocketState.Open)
+        var incoming = _incoming;
+        if (incoming is null || _socket is not { State: WebSocketState.Open })
             throw new OperationCanceledException(ct);
 
         try
@@ -198,18 +319,24 @@ public sealed class WebSocketGrblTransport : IGrblTransport, IPortPresenceCheck
                 if (_line.TryTakeLine(out var line))
                     return line;
 
-                var text = await ReceiveMessageAsync(socket, ct).ConfigureAwait(false);
-                if (text is null)
-                {
-                    // Remote close frame: signal the reader loop to end.
+                if (!await incoming.Reader.WaitToReadAsync(ct).ConfigureAwait(false))
                     throw new OperationCanceledException(ct);
-                }
-                _line.Append(text);
+
+                var bytes = new List<byte>();
+                while (incoming.Reader.TryRead(out var b))
+                    bytes.Add(b);
+
+                if (bytes.Count > 0)
+                    _line.Append(Encoding.UTF8.GetString(bytes.ToArray()));
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             return null;
+        }
+        catch (ChannelClosedException)
+        {
+            throw new OperationCanceledException(ct);
         }
         catch (WebSocketException)
         {
@@ -226,24 +353,18 @@ public sealed class WebSocketGrblTransport : IGrblTransport, IPortPresenceCheck
         }
     }
 
-    /// <summary>Read one whole message (all fragments), or null on a close frame.</summary>
-    private async Task<string?> ReceiveMessageAsync(ClientWebSocket socket, CancellationToken ct)
-    {
-        var text = new StringBuilder();
-        while (true)
-        {
-            var result = await socket.ReceiveAsync(new ArraySegment<byte>(_readBuffer), ct).ConfigureAwait(false);
-            if (result.MessageType == WebSocketMessageType.Close)
-                return null;
-            text.Append(Encoding.UTF8.GetString(_readBuffer, 0, result.Count));
-            if (result.EndOfMessage)
-                return text.ToString();
-        }
-    }
-
     public void Close()
     {
         var socket = Interlocked.Exchange(ref _socket, null);
+
+        var pumpCts = _pumpCts;
+        _pumpCts = null;
+        try { pumpCts?.Cancel(); } catch { /* best effort */ }
+        pumpCts?.Dispose();
+
+        _incoming?.Writer.TryComplete();
+        _incoming = null;
+
         if (socket is null)
             return;
         try { socket.Abort(); } catch { /* best effort */ }

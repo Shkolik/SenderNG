@@ -177,6 +177,16 @@ public interface IGrblService
         await SendAsync(command).ConfigureAwait(false);
         return new GrblExchangeResult([], "ok");
     }
+
+    /// <summary>
+    /// Opens a raw byte channel (<see cref="IGrblByteChannel"/>) for a binary
+    /// protocol such as grblHAL's YModem upload, or null when the transport has no
+    /// byte mode. While the channel is open the service's line reader and status
+    /// poll are stopped; disposing it restores both. Refused while a command is
+    /// pending or another channel is open. Default null keeps test doubles cheap.
+    /// </summary>
+    Task<IGrblByteChannel?> OpenByteChannelAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IGrblByteChannel?>(null);
 }
 
 /// <summary>grblHAL realtime command bytes. Coolant toggle bytes are identical

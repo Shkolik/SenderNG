@@ -105,6 +105,19 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                 </StackPanel>
             </Border>
 
+            <!-- Inline overwrite confirmation: YModem truncates an existing name -->
+            <Border IsVisible="{Binding IsUploadConfirmVisible}"
+                    Background="{DynamicResource Sender.Bg.Chrome}"
+                    BorderBrush="{DynamicResource Sender.Border}" BorderThickness="1" Padding="6">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="{Binding UploadPromptText}" Classes="line" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Button Content="{Binding ConfirmUploadLabel}" Command="{Binding ConfirmUploadCommand}" Classes="act" />
+                        <Button Content="{Binding CancelLabel}" Command="{Binding CancelUploadCommand}" Classes="act" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
             <!-- Empty state / error / result -->
             <TextBlock Text="{Binding StateText}" IsVisible="{Binding HasStateText}"
                        Classes="caption" TextWrapping="Wrap" />
@@ -120,6 +133,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
             <!-- Actions: the sender owns the cycle, so a file is only ever loaded into the Program tab -->
             <WrapPanel Orientation="Horizontal" Margin="0,2,0,0">
+                <Button Content="{Binding UploadLabel}" Command="{Binding UploadCommand}" Classes="act" Margin="0,0,6,4" />
                 <Button Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}" Classes="act" Margin="0,0,6,4" />
                 <Button Content="{Binding DownloadToRunLabel}" Command="{Binding DownloadToRunCommand}" Classes="act" Margin="0,0,6,4" />
                 <Button Content="{Binding DeleteLabel}" Command="{Binding DeleteCommand}" Classes="act" Margin="0,0,6,4" />
