@@ -70,10 +70,12 @@ Round 2 (same board/card, `SENDERNG_HW_TCP` pointing at the bench endpoint):
 - **Upload abort** - `CAN CAN` is required: the receiver detaches the stream and waits, so an abort
   that does not deliver the sequence wedges the board (observed: network dead until power cycle).
   With CAN a cancelled upload leaves a 0-byte file (deleted by the module) and the next upload works.
-- **WebSocket** - our transport is verified end-to-end (full 7-test bench suite, YModem included)
-  through a local WS->Telnet relay. The **firmware's own WS listener did not come up** on this
-  build: ports 80 and 81 stay closed while Telnet (23) works, `$307=80` and `$70` accepted
-  `Telnet|Websocket`; writing `$70=15` is rejected with `error:52`. That needs a firmware-side look.
+- **WebSocket** - the full 7-test bench suite (YModem upload, 3 MB transfer, cancel, abort, folders,
+  job hold/resume/stop) passes against the firmware's own WS listener on `ws://192.168.5.1`
+  (port 80, `$307=80`, `$70` = Telnet|Websocket). One earlier boot had no listener at all (ports
+  80/81 closed while Telnet worked); after the next reboot it was up. If it disappears, check that
+  `$70` still includes Websocket (writing the stale `15` is rejected with `error:52` because the
+  HTTP/FTP bits are not compiled in) and power-cycle.
 
 Still unverified on hardware: card-full upload, connect while a job is already running, and a job
 started from the machine's own screen (the bench used `$F=` from the host).
