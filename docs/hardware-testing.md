@@ -1,4 +1,4 @@
-﻿# Hardware testing
+# Hardware testing
 
 SenderNG is verified against three physical grbl controllers on the bench. This document
 describes the boards, how the test harness finds their serial ports, and how to run both the
@@ -58,8 +58,25 @@ Bench trap: a bare board's floating E-stop input (`CONTROL_ENABLE=70` includes `
 `error:79`. On a bare board fix it with `$14=64` (invert the control input) + reset - **bench only**;
 on a wired machine keep `$14=0`.
 
-Still unverified on hardware: a multi-MB dump/download, cancel mid-transfer, folder rows in `$650`
-bit 2, and a job started from the machine's own screen (the bench used `$F=` from the host).
+Round 2 (same board/card, `SENDERNG_HW_TCP` pointing at the bench endpoint):
+
+- **Folders (`$650` bit 2)** - done with real rows: `$FMD=/dir` created the folder, `$CWD` navigated,
+  `$F` listed `[FILE:..|SIZE:-1]` plus the file, the root listed the folder as `[FILE:/dir|SIZE:-1]`,
+  and `$FRD` removed it. Directories are `[FILE:` rows with `SIZE:-1`, so `IsDirectory` is right.
+- **Multi-MB transfer** - 3 MB uploaded in ~10.3 s and dumped in ~14.1 s, content exact. Cancel
+  returns in ~2 s; the controller keeps streaming the rest, so the client holds the waiter as
+  *abandoned* (tail discarded, console quiet, next command waits for the drain ~12 s) instead of
+  letting its lines poison the next reply.
+- **Upload abort** - `CAN CAN` is required: the receiver detaches the stream and waits, so an abort
+  that does not deliver the sequence wedges the board (observed: network dead until power cycle).
+  With CAN a cancelled upload leaves a 0-byte file (deleted by the module) and the next upload works.
+- **WebSocket** - our transport is verified end-to-end (full 7-test bench suite, YModem included)
+  through a local WS->Telnet relay. The **firmware's own WS listener did not come up** on this
+  build: ports 80 and 81 stay closed while Telnet (23) works, `$307=80` and `$70` accepted
+  `Telnet|Websocket`; writing `$70=15` is rejected with `error:52`. That needs a firmware-side look.
+
+Still unverified on hardware: card-full upload, connect while a job is already running, and a job
+started from the machine's own screen (the bench used `$F=` from the host).
 
 ## Port discovery
 
