@@ -51,6 +51,9 @@ public sealed record SdCardEntry(string Path, string Name, long Size, bool IsUnu
     /// <summary>A directory row (<c>SIZE:-1</c>), including the <c>..</c> parent.</summary>
     public bool IsDirectory => Size < 0;
 
+    /// <summary>The <c>..</c> row: a directory row the view styles like a folder.</summary>
+    public bool IsParent => Name == "..";
+
     /// <summary>Display name: directories get a trailing slash, the rest their leaf name.</summary>
     public string DisplayName => IsDirectory && Name != ".." ? Name + "/" : Name;
 
