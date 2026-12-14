@@ -35,6 +35,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 
 using System.Reactive.Subjects;
+using System.Linq;
 using CNC.Core.Abstractions;
 using SenderNG.Core.Settings;
 
@@ -76,6 +77,9 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
     // exchanges can never un-quiet each other.
     private int _quietExchanges;
     private int _byteChannelActive;
+    // The channel that owns the transport: a stale channel disposed after a
+    // reconnect must not tear down the new session's channel.
+    private ByteChannel? _byteChannelOwner;
     private int _disconnecting;
     private int _pollIntervalMs = 200;
     private int _healthCheckIntervalMs = 1000;
@@ -512,6 +516,12 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         if ((idle ? IdlePollIntervalMs : _pollIntervalMs) != _currentPollPeriodMs)
             SetPollRate(idle ? IdlePollIntervalMs : _pollIntervalMs);
 
+        // Re-check right before writing: a byte-channel handover may have started
+        // after the guard at the top of this tick; a '?' inside a binary frame
+        // would corrupt the transfer.
+        if (_pollerSuspended || Volatile.Read(ref _byteChannelActive) != 0)
+            return;
+
         try
         {
             _transport.WriteByte(0x3F); // '?' - realtime status request
@@ -641,7 +651,8 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
     /// from the FIFO queue so a hung exchange can't poison the reader and
     /// starve every later command (ioSender would reset the port here).
     /// </summary>
-    private async Task AwaitWaiterAsync(ReplyWaiter waiter, TimeSpan timeout, CancellationToken ct)
+    private async Task AwaitWaiterAsync(ReplyWaiter waiter, TimeSpan timeout, CancellationToken ct,
+        bool abandonOnCancel = false)
     {
         // Never race the poller: if a configured silence window is shorter than
         // the poll period, reports can't arrive in time to slide it. Floor the
@@ -695,15 +706,10 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         }
         catch (TimeoutException)
         {
-            lock (_gate)
-            {
-                // The head waiter is the one we're awaiting (commands are served FIFO
-                // and never concurrent); drop it so subsequent commands get served.
-                if (_waiters.TryPeek(out var head) && ReferenceEquals(head, waiter))
-                    _waiters.Dequeue();
-                else
-                    waiter.TryComplete(); // a later waiter owned the head; just cancel this task
-            }
+            // Drop it wherever it sits so subsequent commands get served and a stale
+            // waiter cannot consume their reply.
+            RemoveWaiter(waiter);
+            waiter.TryComplete();
             throw;
         }
         catch (Exception ex) when (!IsConnected)
@@ -729,16 +735,13 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             // the waiter at the head, marked abandoned, so the tail and its terminal
             // line are consumed here instead of being misread by the next command.
             // The poller force-drops it if the terminal line never arrives.
-            if (IsConnected && !waiter.Task.IsCompleted)
+            if (abandonOnCancel && IsConnected && !waiter.Task.IsCompleted)
                 waiter.Abandon(DateTime.UtcNow.Add(_commandTimeout));
             else
-                lock (_gate)
-                {
-                    if (_waiters.TryPeek(out var head) && ReferenceEquals(head, waiter))
-                        _waiters.Dequeue();
-                    else
-                        waiter.TryComplete();
-                }
+            {
+                RemoveWaiter(waiter);
+                waiter.TryComplete();
+            }
             throw;
         }
     }
@@ -820,6 +823,12 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         if (!IsConnected)
             throw new InvalidOperationException("Not connected.");
 
+        // While a controller job streams, grblHAL drops non-realtime input without a
+        // reply: refuse locally instead of hanging on the silence timeout. A raw byte
+        // session owns the stream, so an ASCII command would corrupt it.
+        ThrowIfControllerJobActive();
+        ThrowIfByteChannelActive();
+
         // Same liveness/back-off nudge as a normal send: the command may start
         // work, so revert the '?' poll to the fast rate.
         Volatile.Write(ref _lastSendTicks, DateTime.UtcNow.Ticks);
@@ -867,19 +876,16 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             {
                 // The command never reached the controller, so no reply is coming:
                 // drop the waiter instead of poisoning the FIFO for every later send.
-                lock (_gate)
-                {
-                    if (_waiters.TryPeek(out var head) && ReferenceEquals(head, waiter))
-                        _waiters.Dequeue();
-                    else
-                        waiter.TryComplete();
-                }
+                RemoveWaiter(waiter);
+                waiter.TryComplete();
                 throw;
             }
 
             var cts = _cts ?? throw new InvalidOperationException("Command exchange requires a started service");
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, cts.Token);
-            await AwaitWaiterAsync(waiter, timeout ?? _commandTimeout, linked.Token);
+            // Bulk replies (listings, dumps) keep streaming after the caller gives
+            // up: drain them instead of letting the next command misread the tail.
+            await AwaitWaiterAsync(waiter, timeout ?? _commandTimeout, linked.Token, abandonOnCancel: true);
 
             return new GrblExchangeResult(lines, terminal);
         }
@@ -947,14 +953,39 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         if (draining is null || DateTime.UtcNow < draining.DrainDeadline)
             return;
 
-        lock (_gate)
-        {
-            if (_waiters.TryPeek(out var head) && ReferenceEquals(head, draining))
-                _waiters.Dequeue();
-        }
+        RemoveWaiter(draining);
         draining.TryComplete();
         if (draining.TryReleaseQuiet())
             Interlocked.Decrement(ref _quietExchanges);
+    }
+
+    /// <summary>
+    /// Removes a waiter by reference, wherever it sits in the FIFO. Every removal
+    /// path goes through this so a concurrent drain/timeout/disconnect cannot make
+    /// the consumer dequeue a different waiter and shift every later reply.
+    /// </summary>
+    private bool RemoveWaiter(IMessageWaiter waiter)
+    {
+        lock (_gate)
+        {
+            if (_waiters.Count == 0)
+                return false;
+
+            if (ReferenceEquals(_waiters.Peek(), waiter))
+            {
+                _waiters.Dequeue();
+                return true;
+            }
+
+            var kept = _waiters.Where(entry => !ReferenceEquals(entry, waiter)).ToArray();
+            if (kept.Length == _waiters.Count)
+                return false;
+
+            _waiters.Clear();
+            foreach (var entry in kept)
+                _waiters.Enqueue(entry);
+            return true;
+        }
     }
 
     private void ThrowIfByteChannelActive()
@@ -974,6 +1005,7 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
     {
         if (!IsConnected || _cts is null)
             throw new InvalidOperationException("Not connected.");
+        ThrowIfControllerJobActive();
         if (_transport is not IGrblByteTransport byteTransport)
             return null;
         if (Interlocked.CompareExchange(ref _byteChannelActive, 1, 0) != 0)
@@ -1001,8 +1033,17 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             }
             catch (TimeoutException)
             {
-                // A reader wedged on a dead port: the byte session will fail too,
-                // but the handover must not hang the caller.
+                // A reader wedged on a dead port. Fail closed: returning a channel now
+                // would leave two readers on one transport (binary bytes eaten by the
+                // line reader, replies lost). Restore the flags and report the port
+                // as unusable instead.
+                Interlocked.Exchange(ref _byteChannelActive, 0);
+                _pollerSuspended = false;
+                readLoop?.Dispose();
+                if (ReferenceEquals(_readLoopCts, readLoop))
+                    _readLoopCts = null;
+                throw new InvalidOperationException(
+                    "The controller did not release the connection for a binary transfer.");
             }
             catch (OperationCanceledException)
             {
@@ -1014,7 +1055,7 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
                 readLoop?.Dispose();
                 if (ReferenceEquals(_readLoopCts, readLoop))
                     _readLoopCts = null;
-                if (_cts is { } restarted && IsConnected && !restarted.IsCancellationRequested)
+                if (consumer.IsCompleted && _cts is { } restarted && IsConnected && !restarted.IsCancellationRequested)
                     StartConsumer(restarted);
                 throw;
             }
@@ -1025,11 +1066,16 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             _readLoopCts = null;
 
         byteTransport.DiscardInput();
-        return new ByteChannel(this, byteTransport);
+        var channel = new ByteChannel(this, byteTransport);
+        _byteChannelOwner = channel;
+        return channel;
     }
 
-    private void CloseByteChannel()
+    private void CloseByteChannel(ByteChannel channel)
     {
+        // A channel from a previous session must not touch the current one.
+        if (!ReferenceEquals(Interlocked.CompareExchange(ref _byteChannelOwner, null, channel), channel))
+            return;
         if (Interlocked.Exchange(ref _byteChannelActive, 0) == 0)
             return;
 
@@ -1069,7 +1115,7 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         public ValueTask DisposeAsync()
         {
             if (Interlocked.Exchange(ref _disposed, 1) == 0)
-                owner.CloseByteChannel();
+                owner.CloseByteChannel(this);
             return ValueTask.CompletedTask;
         }
     }
@@ -1098,7 +1144,18 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         };
         await WaitWhileDrainingAsync(cancellationToken);
         lock (_gate) _waiters.Enqueue(waiter);
-        await _transport.WriteLineAsync(line);
+        try
+        {
+            await _transport.WriteLineAsync(line);
+        }
+        catch
+        {
+            // The command never reached the controller: drop its waiter instead of
+            // letting it consume the next command's reply.
+            RemoveWaiter(waiter);
+            waiter.TryComplete();
+            throw;
+        }
         await AwaitWaiterAsync(waiter, _commandTimeout, cancellationToken);
 
         if (throwOnError && IsErrorReply(reply))
@@ -1431,6 +1488,7 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
 
     private async Task ExchangeAsync(string command, ICollection<string> onLine, Func<string, bool> isLast, TimeSpan timeout)
     {
+        ThrowIfByteChannelActive();
         var waiter = new ReplyWaiter
         {
             OnLine = line =>
@@ -1445,7 +1503,16 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         };
         using var poll = SuspendPolling();
         lock (_gate) _waiters.Enqueue(waiter);
-        await _transport.WriteLineAsync(command);
+        try
+        {
+            await _transport.WriteLineAsync(command);
+        }
+        catch
+        {
+            RemoveWaiter(waiter);
+            waiter.TryComplete();
+            throw;
+        }
         var cts = _cts ?? throw new InvalidOperationException("Command exchange requires a started service");
         await AwaitWaiterAsync(waiter, timeout, cts.Token);
     }
@@ -1545,12 +1612,16 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             if (head.HandleLine(line))
             {
                 head.TryComplete();
-                lock (_gate) _waiters.Dequeue();
+                RemoveWaiter(head);
                 // An abandoned quiet waiter only releases the console echo once its
                 // terminal line has been consumed (the drain is over).
                 if (head is ReplyWaiter { Abandoned: true } drained && drained.TryReleaseQuiet())
                     Interlocked.Decrement(ref _quietExchanges);
             }
+            else if (head is ReplyWaiter { Abandoned: true } draining)
+                // A cancelled dump can outlive the fixed drain window (serial, multi-MB):
+                // keep it alive while it keeps producing lines.
+                draining.ExtendDrain(_commandTimeout);
         }
     }
 
@@ -1639,11 +1710,18 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             lock (_gate)
             {
                 while (_waiters.Count > 0)
-                    _waiters.Dequeue().TrySetException(
-                        new InvalidOperationException("Controller disconnected."));
+                {
+                    var waiter = _waiters.Dequeue();
+                    // Release the console-echo hold per waiter; a blanket reset below
+                    // would otherwise let a late finally() drive the counter negative.
+                    if (waiter is ReplyWaiter { } reply && reply.TryReleaseQuiet())
+                        Interlocked.Decrement(ref _quietExchanges);
+                    waiter.TrySetException(new InvalidOperationException("Controller disconnected."));
+                }
             }
             // A drained quiet exchange must not leave the console muted forever.
             Interlocked.Exchange(ref _quietExchanges, 0);
+            _byteChannelOwner = null;
 
             _cts?.Cancel();
             _cts?.Dispose();
@@ -1723,6 +1801,9 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             DrainDeadline = drainDeadline;
             _abandoned = true;
         }
+
+        /// <summary>Keeps a draining waiter alive while its reply keeps arriving.</summary>
+        public void ExtendDrain(TimeSpan window) => DrainDeadline = DateTime.UtcNow.Add(window);
 
         public bool HandleLine(string line) => OnLine?.Invoke(line) ?? true;
 

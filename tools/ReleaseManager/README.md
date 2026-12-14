@@ -136,6 +136,7 @@ output/
 | `plotter-gl` | `src/SenderNG.Modules.Plotter.GL` |
 | `probing` | `src/SenderNG.Modules.Probing` |
 | `heightmap-viewer` | `src/SenderNG.Modules.HeightMapViewer` |
+| `sdcard` | `src/SenderNG.Modules.SdCard` |
 
 The render SDK (`SenderNG.Modules.Common.Render.dll`) and the Silk.NET
 `Core`/`Maths`/`OpenGL` DLLs ship flat in the core bundle's `Modules/` (Model A),

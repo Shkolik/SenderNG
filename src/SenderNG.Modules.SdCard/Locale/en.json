@@ -3,6 +3,8 @@
     "module.sdcard.name": "SD Card",
     "module.sdcard.description": "Browse, download and delete files on the controller's SD card.",
     "module.sdcard.showAll": "Show all file types",
+    "module.sdcard.folders": "Folders",
+    "module.sdcard.foldersHidden": "Folders are hidden — tick Folders to enable hierarchical listing ($650 bit 2).",
     "module.sdcard.free": "{0} free",
     "module.sdcard.refresh": "Refresh",
     "module.sdcard.upload": "Upload",
@@ -57,6 +59,8 @@
     "module.sdcard.err.open": "The controller could not open the file.",
     "module.sdcard.err.delete": "The controller could not delete the file.",
     "module.sdcard.err.deleteFolder": "The folder could not be removed — it must be empty.",
+    "module.sdcard.err.createFolder": "The folder could not be created.",
+    "module.sdcard.err.folderUnsupported": "This controller build does not support folder commands.",
     "module.sdcard.err.code": "The controller rejected the request (error {0})."
   }
 }

@@ -64,6 +64,9 @@ internal sealed class FakeGrblService : IGrblService
 
     public List<string> Sent { get; } = [];
 
+    /// <summary>Quiet flag of each exchange, in call order (dumps/listings must be quiet).</summary>
+    public List<(string Command, bool Quiet)> Exchanges { get; } = [];
+
     /// <summary>Answers a command; returning null means "no reply lines, ok".</summary>
     public Func<string, GrblExchangeResult?>? Responder { get; set; }
 
@@ -99,9 +102,25 @@ internal sealed class FakeGrblService : IGrblService
     public Task<GrblExchangeResult> ExchangeAsync(string command, Func<string, bool> isLast,
         TimeSpan? timeout = null, CancellationToken cancellationToken = default, bool quiet = false)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         Sent.Add(command);
+        Exchanges.Add((command, quiet));
         var reply = Responder?.Invoke(command) ?? new GrblExchangeResult([], "ok");
-        return Task.FromResult(reply);
+        // Apply the caller's terminal predicate like the real service does, so a
+        // reply streamed line by line can be simulated (e.g. a dump whose content
+        // contains a line that looks like "ok").
+        var collected = new List<string>();
+        var terminal = reply.Terminal;
+        foreach (var line in reply.Lines)
+        {
+            if (isLast(line))
+            {
+                terminal = line;
+                break;
+            }
+            collected.Add(line);
+        }
+        return Task.FromResult(new GrblExchangeResult(collected, terminal));
     }
 
     /// <summary>Publishes a machine state (the module gates operations on it).</summary>
@@ -145,8 +164,11 @@ internal sealed class ScriptedByteChannel : IGrblByteChannel
         return Task.CompletedTask;
     }
 
-    public Task<int> ReadByteAsync(TimeSpan timeout, CancellationToken cancellationToken = default) =>
-        Task.FromResult(_replies.Count > 0 ? _replies.Dequeue() : -1);
+    public Task<int> ReadByteAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(_replies.Count > 0 ? _replies.Dequeue() : -1);
+    }
 
     public void DiscardInput() { }
 

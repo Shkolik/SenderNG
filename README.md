@@ -236,6 +236,7 @@ SenderNG-plugin-plotter-<ver>-<suffix>.zip
 SenderNG-plugin-plotter-gl-<ver>-<suffix>.zip
 SenderNG-plugin-probing-<ver>-<suffix>.zip
 SenderNG-plugin-heightmap-viewer-<ver>-<suffix>.zip
+SenderNG-plugin-sdcard-<ver>-<suffix>.zip
 SHA256SUMS.txt                              ← <sha256> <relative path> per file
 ```
 
@@ -249,7 +250,7 @@ SHA256SUMS.txt                              ← <sha256> <relative path> per fil
 DLLs. Extract it anywhere and run; no .NET install needed.
 
 **Plugin zips** — one per optional module (`excellon`, `hpgl`,
-`plotter`, `plotter-gl`, `probing`, `heightmap-viewer`). Each contains the
+`plotter`, `plotter-gl`, `probing`, `heightmap-viewer`, `sdcard`). Each contains the
 module's own assembly (`SenderNG.Modules.<X>.dll`) plus an `<id>/` support
 folder (its locale catalog). The render SDK and Silk.NET DLLs ship flat in the
 core bundle's `Modules/` (Model A), so `plotter-gl` no longer bundles its own

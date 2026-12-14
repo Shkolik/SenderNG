@@ -158,6 +158,9 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
 
     // Load-time tool-change question: the shell card is the UI, this is its answer.
     private TaskCompletionSource<CNC.Core.Services.ToolChangeLoadChoice?>? _toolChangeAnswer;
+    // One load at a time: two overlapping gates would overwrite the single
+    // tool-change prompt slot and leave one caller waiting forever.
+    private readonly SemaphoreSlim _loadGate = new(1, 1);
     private bool _isLoadPromptVisible;
     private string _loadPromptFileName = string.Empty;
     private int _loadPromptCount;
@@ -853,7 +856,8 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     /// The cycle bar's Start label, shared with the card's Resume button so the two can
     /// never disagree: "Resume" while the run is paused, "Cycle start" otherwise.
     /// </summary>
-    public string CycleStartText => _program is { IsPaused: true }
+    public string CycleStartText => _program is { IsPaused: true } ||
+                                    (IsControllerJobActive && IsMachineState("Hold"))
         ? LocText.Resolve("app.cycle.resume", "Resume")
         : LocText.Resolve("app.cycle.start", "Cycle start");
 
@@ -1839,8 +1843,16 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     {
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (SessionActive)
+            {
+                // A module dump must never replace the program a running session
+                // is streaming; the operator has to stop the run first.
+                Status = LocText.Format("app.msg.loadCancelled", "Load cancelled: {0}", displayName);
+                return false;
+            }
             return await LoadProgramCoreAsync(displayName, text, recentPath: null,
-                convertedByHandler: false);
+                convertedByHandler: false, cancellationToken: cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -1859,19 +1871,22 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     /// in-memory text. Returns true when the program was loaded.
     /// </summary>
     private async Task<bool> LoadProgramCoreAsync(string displayName, string text,
-        string? recentPath, bool convertedByHandler)
+        string? recentPath, bool convertedByHandler, CancellationToken cancellationToken = default)
     {
         var program = _services.GetRequiredService<ProgramViewModel>();
         // Parse and the limits emulator pass run off the UI thread: on big
         // files both take seconds, and the app must stay responsive (the
         // program view shows a loading overlay while IsBusy). The load gate
         // still refuses bad files — just not by freezing the UI to decide.
+        await _loadGate.WaitAsync(cancellationToken).ConfigureAwait(true);
         program.SetBusy(true);
+        try
+        {
         Status = LocText.Format("app.msg.loading", "Loading {0}…", displayName);
-        var parsed = await Task.Run(() => GCodeProgram.Parse(text));
+        cancellationToken.ThrowIfCancellationRequested();
+        var parsed = await Task.Run(() => GCodeProgram.Parse(text), cancellationToken);
         if (parsed.HasErrors)
         {
-            program.SetBusy(false);
             Status = LocText.Format("app.msg.validationFailed", "Validation failed: {0} ({1} error(s))", displayName, parsed.Errors.Count);
             if (_fileDialogs is not null)
                 await _fileDialogs.ShowErrorAsync("G-code validation failed", string.Join(Environment.NewLine, parsed.Errors));
@@ -1888,7 +1903,6 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
             var mode = await ResolveToolChangeModeAsync(displayName, parsed.ToolChanges.Count);
             if (mode is null)
             {
-                program.SetBusy(false);
                 Status = LocText.Format("app.msg.loadCancelled", "Load cancelled: {0}", displayName);
                 return false;
             }
@@ -1899,10 +1913,10 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
                 if (toolChangesConverted > 0)
                 {
                     text = pauseText;
-                    parsed = await Task.Run(() => GCodeProgram.Parse(text));
+                    cancellationToken.ThrowIfCancellationRequested();
+                    parsed = await Task.Run(() => GCodeProgram.Parse(text), cancellationToken);
                     if (parsed.HasErrors)
                     {
-                        program.SetBusy(false);
                         Status = LocText.Format("app.msg.validationFailed", "Validation failed: {0} ({1} error(s))", displayName, parsed.Errors.Count);
                         return false;
                     }
@@ -1910,7 +1924,8 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
             }
         }
 
-        var limits = await Task.Run(() => GCodeLimitsCalculator.Compute(parsed.Tokens));
+        cancellationToken.ThrowIfCancellationRequested();
+        var limits = await Task.Run(() => GCodeLimitsCalculator.Compute(parsed.Tokens), cancellationToken);
         program.SetBusy(false);
         program.LoadProgram(parsed, text, limits);
         HasProgramLimits = program.HasLimits;
@@ -1953,6 +1968,12 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
                         displayName, toolChangesConverted)
                     : LocText.Format("app.msg.loaded", "Loaded {0} ({1} lines)", displayName, program.ProgramRows.Count);
         return true;
+        }
+        finally
+        {
+            program.SetBusy(false);
+            _loadGate.Release();
+        }
     }
 
     // Menu-claiming modules (PanelHint.Menu) open as modal dialogs.
@@ -2142,6 +2163,8 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
             OnPropertyChanged(nameof(MachineStateDisplay));
             OnPropertyChanged(nameof(MachineStateTooltip));
             OnPropertyChanged(nameof(Status));
+            OnPropertyChanged(nameof(ControllerJobHint));
+            OnPropertyChanged(nameof(ControllerJobText));
             // Re-render the alarm text in the new language without waiting for
             // the next controller report.
             if (_machineState.StartsWith("Alarm", StringComparison.OrdinalIgnoreCase))
@@ -2346,17 +2369,21 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         var wasActive = IsControllerJobActive;
         var isActive = file is not null;
         var progressChanged = _controllerJobProgress != progress;
-        if (!wasActive && !isActive && !progressChanged)
+        var fileChanged = !string.Equals(_controllerJobFile, file, StringComparison.Ordinal);
+        if (!wasActive && !isActive && !progressChanged && !fileChanged)
             return;
         _controllerJobFile = file;
         _controllerJobProgress = progress;
 
         if (isActive != wasActive)
         {
-            Status = isActive
-                ? LocText.Format("app.msg.controllerJobStarted",
-                    "Controller is running {0} from its storage — only hold, resume and stop are available.", file)
-                : LocText.Resolve("app.msg.controllerJobFinished", "Controller file job finished");
+            // An alarm shown with the same status must keep the alarm text: the job
+            // message would replace it and never be rewritten until the alarm changes.
+            if (!IsMachineState("Alarm"))
+                Status = isActive
+                    ? LocText.Format("app.msg.controllerJobStarted",
+                        "Controller is running {0} from its storage — only hold, resume and stop are available.", file)
+                    : LocText.Resolve("app.msg.controllerJobFinished", "Controller file job finished");
             RaiseProgramCommands();
             (HomeCommand as DelegateCommand)?.RaiseCanExecuteChanged();
             (UnlockCommand as DelegateCommand)?.RaiseCanExecuteChanged();
@@ -2365,8 +2392,10 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
             OnPropertyChanged(nameof(ControllerJobHint));
         }
 
-        OnPropertyChanged(nameof(ControllerJobText));
-        OnPropertyChanged(nameof(ControllerJobFile));
+        if (fileChanged || progressChanged)
+            OnPropertyChanged(nameof(ControllerJobText));
+        if (fileChanged)
+            OnPropertyChanged(nameof(ControllerJobFile));
         if (progressChanged)
         {
             OnPropertyChanged(nameof(ControllerJobProgress));
@@ -2761,6 +2790,27 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     private void OnConnectionChanged(object? sender, EventArgs e) =>
         UiThread.Post(UpdateConnectionState);
 
+    /// <summary>Drops the observed controller-job state without a status message
+    /// (disconnect, or a reconnect that starts from a clean slate).</summary>
+    private void ClearControllerJob()
+    {
+        if (_controllerJobFile is null && _controllerJobProgress is null)
+            return;
+        _controllerJobFile = null;
+        _controllerJobProgress = null;
+        RaiseProgramCommands();
+        (HomeCommand as DelegateCommand)?.RaiseCanExecuteChanged();
+        (UnlockCommand as DelegateCommand)?.RaiseCanExecuteChanged();
+        (CheckCommand as DelegateCommand)?.RaiseCanExecuteChanged();
+        OnPropertyChanged(nameof(IsControllerJobActive));
+        OnPropertyChanged(nameof(ControllerJobText));
+        OnPropertyChanged(nameof(ControllerJobFile));
+        OnPropertyChanged(nameof(ControllerJobProgress));
+        OnPropertyChanged(nameof(IsControllerJobProgressKnown));
+        OnPropertyChanged(nameof(IsControllerJobProgressUnknown));
+        OnPropertyChanged(nameof(CycleStartText));
+    }
+
     private void UpdateConnectionState()
     {
         var connected = Grbl.IsConnected;
@@ -2778,6 +2828,8 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         (DisconnectCommand as DelegateCommand)?.RaiseCanExecuteChanged();
         (CheckCommand as DelegateCommand)?.RaiseCanExecuteChanged();
         RaiseProgramCommands(); // Start is gated on IsConnected
+        if (!connected)
+            ClearControllerJob();
         if (!connected)
             Status = LocText.Resolve("app.msg.connectionLost", "Controller disconnected — check the cable and reconnect");
     }

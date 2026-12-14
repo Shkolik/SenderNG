@@ -10,14 +10,14 @@ All rights reserved.
 Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
 
-Â· Redistributions of source code must retain the above copyright notice, this
+· Redistributions of source code must retain the above copyright notice, this
 list of conditions and the following disclaimer.
 
-Â· Redistributions in binary form must reproduce the above copyright notice, this
+· Redistributions in binary form must reproduce the above copyright notice, this
 list of conditions and the following disclaimer in the documentation and/or
 other materials provided with the distribution.
 
-Â· Neither the name of the copyright holder nor the names of its contributors may
+· Neither the name of the copyright holder nor the names of its contributors may
 be used to endorse or promote products derived from this software without
 specific prior written permission.
 
@@ -281,9 +281,14 @@ public class SdCardHardwareTests(ITestOutputHelper output) : IDisposable
             });
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
             var cancelled = System.Diagnostics.Stopwatch.StartNew();
+            // Cancel at half the full dump's measured duration: the same card and link
+            // serve the second dump, so this is mid-transfer rather than racing a
+            // fixed timer against a link that may be faster than 3 MB/2 s.
+            var cancelDelay = TimeSpan.FromMilliseconds(
+                Math.Clamp(dump.Elapsed.TotalMilliseconds / 2, 20, 3000));
             _ = Task.Run(async () =>
             {
-                await Task.Delay(2000, Ct);
+                await Task.Delay(cancelDelay, Ct);
                 try { await cts.CancelAsync(); } catch { }
             }, Ct);
 
@@ -363,6 +368,9 @@ public class SdCardHardwareTests(ITestOutputHelper output) : IDisposable
         var inner = $"in-{Guid.NewGuid():N}"[..20] + ".nc";
         var local = Path.Combine(Path.GetTempPath(), inner);
         await File.WriteAllTextAsync(local, "G0 X1\n", Ct);
+        // $650 is a persistent controller setting: read it first and put the exact
+        // value back (never assume the reset value is 0).
+        var originalOptions = await client.ReadFileSystemOptionsAsync(Ct);
 
         try
         {
@@ -372,7 +380,8 @@ public class SdCardHardwareTests(ITestOutputHelper output) : IDisposable
             await client.ChangeDirectoryAsync("/" + dir, Ct);
 
             // Hierarchical listing (the $650 bit 2 shape the module navigates).
-            await _service!.SendAsync("$650=4");
+            if (originalOptions is not null)
+                await client.WriteFileSystemOptionsAsync(originalOptions.Value | 4, Ct);
             var inside = await client.ListAsync(all: true, Ct);
             output.WriteLine("inside: " + string.Join(", ",
                 inside.Select(e => $"{e.Name}({(e.IsDirectory ? "dir" : e.Size + "B")})")));
@@ -388,7 +397,6 @@ public class SdCardHardwareTests(ITestOutputHelper output) : IDisposable
             // Back down and clean up.
             await client.ChangeDirectoryAsync("/" + dir, Ct);
             await client.DeleteAsync("/" + dir + "/" + inner, Ct);
-            await _service.SendAsync("$650=0");
             await client.ChangeDirectoryAsync("/", Ct);
             await client.RemoveDirectoryAsync("/" + dir, Ct);
             output.WriteLine("folder navigated from both sides and removed");
@@ -399,7 +407,10 @@ public class SdCardHardwareTests(ITestOutputHelper output) : IDisposable
             try
             {
                 await client.ChangeDirectoryAsync("/", Ct);
-                await _service!.SendAsync("$650=0");
+                await TryDeleteAsync(client, "/" + dir + "/" + inner);
+                try { await client.RemoveDirectoryAsync("/" + dir, Ct); } catch { }
+                if (originalOptions is not null)
+                    await client.WriteFileSystemOptionsAsync(originalOptions.Value, Ct);
             }
             catch
             {
@@ -414,6 +425,7 @@ public class SdCardHardwareTests(ITestOutputHelper output) : IDisposable
         var client = await ConnectAsync();
         var name = $"bin-{Guid.NewGuid():N}"[..24] + ".bin";
         var local = Path.Combine(Path.GetTempPath(), name);
+        string? remote = null;
 
         // Plenty of 0xFF (IAC) and 0x00 bytes: a transport that eats either would
         // fail the firmware's block CRC and the upload would give up after retries.
@@ -426,6 +438,7 @@ public class SdCardHardwareTests(ITestOutputHelper output) : IDisposable
         {
             await EnsureMountedAsync(client);
             await client.UploadAsync(local, name, null, Ct);
+            remote = "/" + name;
             output.WriteLine($"uploaded {name} ({payload.Length} bytes with 0xFF/0x00)");
 
             var files = await client.ListAsync(all: true, Ct);
@@ -433,11 +446,14 @@ public class SdCardHardwareTests(ITestOutputHelper output) : IDisposable
             Assert.Equal(payload.Length, entry.Size);
 
             await client.DeleteAsync(entry.Path, Ct);
+            remote = null;
             output.WriteLine("binary payload arrived intact (CRC passed) and was deleted");
         }
         finally
         {
             File.Delete(local);
+            if (remote is not null)
+                await TryDeleteAsync(client, remote);
         }
     }
 
@@ -455,6 +471,7 @@ public class SdCardHardwareTests(ITestOutputHelper output) : IDisposable
         {
             await EnsureMountedAsync(client);
             await client.UploadAsync(local, name, null, Ct);
+            remote = "/" + name;
 
             // Same command the MDI escape hatch sends (and what the machine's
             // screen does internally): the controller takes over the cycle.
@@ -473,7 +490,7 @@ public class SdCardHardwareTests(ITestOutputHelper output) : IDisposable
                 "the file job must stay visible while it is held");
 
             // Cycle start resumes the stream. The controller reports Idle between
-            // blocks, so progress moving is the proof â€” not a "Run" status word.
+            // blocks, so progress moving is the proof — not a "Run" status word.
             var heldProgress = service.State.FirstAsync().Wait().SdStreamProgress;
             service.SendRealtime(0x7E);
             await WaitUntilAsync(() =>
@@ -483,7 +500,7 @@ public class SdCardHardwareTests(ITestOutputHelper output) : IDisposable
 
             await Task.Delay(1000, Ct);
             var beforeStop = service.State.FirstAsync().Wait();
-            service.SendRealtime(0x19); // controlled stop â€” what the app's Stop sends
+            service.SendRealtime(0x19); // controlled stop — what the app's Stop sends
             output.WriteLine($"sent 0x19 (controlled stop) at {beforeStop.SdStreamProgress}%");
             await WaitUntilAsync(() =>
                 string.IsNullOrEmpty(service.State.FirstAsync().Wait().SdStreamFile), 8000);
@@ -502,7 +519,6 @@ public class SdCardHardwareTests(ITestOutputHelper output) : IDisposable
             output.WriteLine($"after a late 0x7E: state={afterStart.Status} file='{afterStart.SdStreamFile}'");
             Assert.False(IsStatus(service, "Run"));
 
-            remote = "/" + name;
         }
         finally
         {
@@ -511,6 +527,13 @@ public class SdCardHardwareTests(ITestOutputHelper output) : IDisposable
             {
                 try
                 {
+                    // Stop a leftover dwell job before touching the card: a running
+                    // stream ignores $FD= and would be left behind by a failed test.
+                    if (!string.IsNullOrEmpty(service.State.FirstAsync().Wait().SdStreamFile))
+                    {
+                        service.SendRealtime(0x19);
+                        await Task.Delay(1500, Ct);
+                    }
                     await client.DeleteAsync(remote, Ct);
                 }
                 catch

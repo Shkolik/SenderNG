@@ -133,7 +133,7 @@ public class SdCardViewModelTests : IDisposable
         Assert.Contains("$CWD=/sub", grbl.Sent);
 
         await vm.NavigateAsync(new SdCardEntry("..", "..", -1, false));
-        Assert.Contains("$CWD=/", grbl.Sent);
+        Assert.Contains("$CWD=..", grbl.Sent);
     }
 
     [Fact]
@@ -560,6 +560,133 @@ public class SdCardViewModelTests : IDisposable
         var directory = Path.Combine(Path.GetTempPath(), "sdcard-vm-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         return directory;
+    }
+
+    [Fact]
+    public async Task An_unusable_name_cannot_be_deleted()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Responder = Storage(["[FILE:/bad?name.nc|SIZE:3|UNUSABLE]", "[FILE:/ok.nc|SIZE:1]"]);
+        await vm.RefreshAsync();
+
+        vm.SelectedFile = vm.Files.Single(entry => entry.Name == "bad?name.nc");
+        Assert.False(vm.DeleteCommand.CanExecute(null));
+
+        vm.SelectedFile = vm.Files.Single(entry => entry.Name == "ok.nc");
+        Assert.True(vm.DeleteCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task A_listing_without_folders_reports_them_hidden()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Responder = command => command switch
+        {
+            "$FI" => new GrblExchangeResult(["[FS:FatFs@/ size 3.72 GB, free 2.10 GB]"], "ok"),
+            "$650" => new GrblExchangeResult(["$650=0"], "ok"),
+            "$PWD" => new GrblExchangeResult(["[CWD:/]"], "ok"),
+            "$F" or "$F+" => new GrblExchangeResult(["[FILE:/job.nc|SIZE:1]"], "ok"),
+            _ => null,
+        };
+
+        await vm.RefreshAsync();
+
+        Assert.False(vm.FoldersVisible);
+        Assert.Contains("Folders are hidden", vm.StateText);
+        Assert.False(vm.NewFolderCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Ticking_folders_sets_the_hierarchical_listing_bit()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Responder = command => command switch
+        {
+            "$FI" => new GrblExchangeResult(["[FS:FatFs@/ size 3.72 GB, free 2.10 GB]"], "ok"),
+            "$650" => new GrblExchangeResult([grbl.Sent.Contains("$650=4") ? "$650=4" : "$650=0"], "ok"),
+            "$PWD" => new GrblExchangeResult(["[CWD:/]"], "ok"),
+            "$F" or "$F+" => new GrblExchangeResult(["[FILE:/job.nc|SIZE:1]"], "ok"),
+            _ => null,
+        };
+        await vm.RefreshAsync();
+
+        vm.FoldersVisible = true;
+
+        await WaitUntil(() => grbl.Sent.Contains("$650=4"));
+        await WaitUntil(() => vm.FoldersVisible);
+        Assert.Empty(vm.StateText);
+    }
+
+    [Fact]
+    public async Task Refresh_survives_a_controller_without_fi()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Responder = command => command switch
+        {
+            "$FI" => new GrblExchangeResult([], "error:3"),
+            "$PWD" => new GrblExchangeResult(["[CWD:/]"], "ok"),
+            "$F" or "$F+" => new GrblExchangeResult(["[FILE:/job.nc|SIZE:1]"], "ok"),
+            _ => null,
+        };
+
+        await vm.RefreshAsync();
+
+        Assert.Single(vm.Files);
+        Assert.Equal("job.nc", vm.Files[0].Name);
+    }
+
+    [Fact]
+    public async Task A_hidden_file_type_still_triggers_the_overwrite_prompt()
+    {
+        var directory = TempDirectory();
+        var path = Path.Combine(directory, "job.gco");
+        await File.WriteAllTextAsync(path, "G0 X1\n", TestContext.Current.CancellationToken);
+        var dialogs = new FakeFileDialogs { OpenPath = path };
+        var (grbl2, _, _, _, vm2) = Make(dialogs);
+        grbl2.Responder = command => command switch
+        {
+            "$FI" => new GrblExchangeResult(["[FS:FatFs@/ size 3.72 GB, free 2.10 GB]"], "ok"),
+            "$PWD" => new GrblExchangeResult(["[CWD:/]"], "ok"),
+            // The filtered $F hides the .gco file; $F+ (the overwrite check) sees it.
+            "$F" => new GrblExchangeResult(["[FILE:/job.nc|SIZE:1]"], "ok"),
+            "$F+" => new GrblExchangeResult(["[FILE:/job.nc|SIZE:1]", "[FILE:/job.gco|SIZE:5]"], "ok"),
+            _ => null,
+        };
+        await vm2.RefreshAsync();
+        Assert.DoesNotContain(vm2.Files, entry => entry.Name == "job.gco");
+
+        vm2.UploadCommand.Execute(null);
+        await WaitUntil(() => vm2.IsUploadConfirmVisible);
+
+        Assert.Equal(0, grbl2.ByteChannelsOpened);
+        Assert.Contains("job.gco", vm2.UploadPromptText);
+        Directory.Delete(directory, recursive: true);
+    }
+
+    [Fact]
+    public void Nothing_is_ready_while_disconnected()
+    {
+        var (grbl, _, client, _, vm) = Make();
+        grbl.Disconnect();
+
+        Assert.False(client.IsMachineReady);
+        Assert.False(vm.RefreshCommand.CanExecute(null));
+        Assert.False(vm.UploadCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task A_folder_cannot_be_named_dot_or_dotdot()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Responder = Storage(["[FILE:/job.nc|SIZE:1]"]);
+        await vm.RefreshAsync();
+
+        vm.NewFolderCommand.Execute(null);
+        vm.NewFolderName = "..";
+        Assert.True(vm.IsNewFolderVisible);
+        vm.ConfirmNewFolderCommand.Execute(null);
+        await WaitUntil(() => vm.StateText.Contains("cannot contain", StringComparison.Ordinal));
+        Assert.DoesNotContain(grbl.Sent, command => command.StartsWith("$FMD=", StringComparison.Ordinal));
     }
 
     private static async Task WaitUntil(Func<bool> condition, int timeoutMs = 3000)

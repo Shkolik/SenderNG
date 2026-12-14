@@ -1,24 +1,24 @@
 # Hardware testing
 
-SenderNG is verified against three physical grbl controllers on the bench. This document
+SenderNG is verified against four physical grbl controllers on the bench. This document
 describes the boards, how the test harness finds their serial ports, and how to run both the
 automated and the interactive (human-in-the-loop) hardware tests.
 
-## The three test boards
+## The test boards
 
-All three boards are on the bench with **nothing wired to them yet** (no steppers, no endstops,
+All boards are on the bench with **nothing wired to them yet** (no steppers, no endstops,
 no probe, no spindle). That means **they are safe to drive with real motion commands only in a
-controlled way**, and it is fine â€” expected, even â€” to **change settings, coordinate systems,
+controlled way**, and it is fine — expected, even — to **change settings, coordinate systems,
 tool-table entries, or any parameters** as part of a test, because there is no tooling connected
 to damage. Every hardware test restores the values it changes (offsets, tools) and the settings
 it touches before finishing.
 
 | Board | Firmware | How it identifies | Behaviors it exercises | Notes |
 |-------|----------|-------------------|------------------------|-------|
-| **RP2040** | **grblHAL** (grbl 1.1 HAL) | `$I` â†’ `IsGrblHAL=true`, banner `Grbl 1.1h`/`grblHAL` | full tool table (`G10 L1` **works**, shows tools), `G54..G59.3` (`G59.x` supported), E-step limits, reference TLO (`$TLR`) | The only board where `G10 L1`/`G43 Hn` round-trips are real. 4 axes, 32 tool slots. |
-| **Mega 2560 (mega5x fork)** | **grbl 1.2i** | `$I` â†’ `IsGrblHAL=false`, banner `Grbl 1.2i`, `[AXS:5:XYZAB]` | **5-axes** (XYZAB), reports tool slots in `[OPT:]` but **has NO working `G10 L1`** (`error:20`) â€” tool table stays hidden | Classic fork that reports `tools=` yet is **not** grblHAL; must be gated as non-HAL (no tool table, no G59.x). |
-| **Arduino Nano / legacy classic board** | **classic grbl 1.1** (1.1h) | `$I` â†’ `IsGrblHAL=false`, banner `Grbl 1.1h` | classic behavior: **no G10 L1** (`error:20`), **no G59.x** (`error:29`), boot-to-Alarm with homing, DTR-at-open reset | The "legacy 1.1" board. Most limited; verifies the guards that hide features classic grbl can't do. |
-| **T41U5XBB (Teensy 4.1)** | **grblHAL** (iMXRT1062) | `$I` â†’ `IsGrblHAL=true`; with SD firmware `[NEWOPT:â€¦,SD]` (+ `,YM` when upload is enabled) | SD-card file module: `$FI`, `$F`/`$F+`, `$F<=`, `$FD=`, YModem upload, controller-driven job observation | Needs a Web Builder build with the SDCard option (`SDCARD_ENABLE=2` for upload). The card is fixed internal storage: no card-detect pin, `$FU` is unimplemented on this driver. |
+| **RP2040** | **grblHAL** (grbl 1.1 HAL) | `$I` → `IsGrblHAL=true`, banner `Grbl 1.1h`/`grblHAL` | full tool table (`G10 L1` **works**, shows tools), `G54..G59.3` (`G59.x` supported), E-step limits, reference TLO (`$TLR`) | The only board where `G10 L1`/`G43 Hn` round-trips are real. 4 axes, 32 tool slots. |
+| **Mega 2560 (mega5x fork)** | **grbl 1.2i** | `$I` → `IsGrblHAL=false`, banner `Grbl 1.2i`, `[AXS:5:XYZAB]` | **5-axes** (XYZAB), reports tool slots in `[OPT:]` but **has NO working `G10 L1`** (`error:20`) — tool table stays hidden | Classic fork that reports `tools=` yet is **not** grblHAL; must be gated as non-HAL (no tool table, no G59.x). |
+| **Arduino Nano / legacy classic board** | **classic grbl 1.1** (1.1h) | `$I` → `IsGrblHAL=false`, banner `Grbl 1.1h` | classic behavior: **no G10 L1** (`error:20`), **no G59.x** (`error:29`), boot-to-Alarm with homing, DTR-at-open reset | The "legacy 1.1" board. Most limited; verifies the guards that hide features classic grbl can't do. |
+| **T41U5XBB (Teensy 4.1)** | **grblHAL** (iMXRT1062) | `$I` → `IsGrblHAL=true`; with SD firmware `[NEWOPT:…,SD]` (+ `,YM` when upload is enabled) | SD-card file module: `$FI`, `$F`/`$F+`, `$F<=`, `$FD=`, YModem upload, controller-driven job observation | Needs a Web Builder build with the SDCard option (`SDCARD_ENABLE=2` for upload). The card is fixed internal storage: no card-detect pin, `$FU` is unimplemented on this driver. |
 
 > The megama/legacy/RP2040 split maps to real firmware differences, not just labels. The two
 > non-HAL boards are the critical regression targets for **over-offering** features (G59.x rows,
@@ -63,13 +63,19 @@ Round 2 (same board/card, `SENDERNG_HW_TCP` pointing at the bench endpoint):
 - **Folders (`$650` bit 2)** - done with real rows: `$FMD=/dir` created the folder, `$CWD` navigated,
   `$F` listed `[FILE:..|SIZE:-1]` plus the file, the root listed the folder as `[FILE:/dir|SIZE:-1]`,
   and `$FRD` removed it. Directories are `[FILE:` rows with `SIZE:-1`, so `IsDirectory` is right.
+  With bit 2 off (the firmware default) the listing is flat and emits no folder rows at all — the
+  module's **Folders** checkbox writes the bit (the bench test reads the original `$650` and
+  restores that exact value, never assuming 0).
 - **Multi-MB transfer** - 3 MB uploaded in ~10.3 s and dumped in ~14.1 s, content exact. Cancel
   returns in ~2 s; the controller keeps streaming the rest, so the client holds the waiter as
   *abandoned* (tail discarded, console quiet, next command waits for the drain ~12 s) instead of
   letting its lines poison the next reply.
 - **Upload abort** - `CAN CAN` is required: the receiver detaches the stream and waits, so an abort
   that does not deliver the sequence wedges the board (observed: network dead until power cycle).
-  With CAN a cancelled upload leaves a 0-byte file (deleted by the module) and the next upload works.
+  The sequence is only safe while the receiver is inside a YModem transfer: `CAN` is `0x18`, which
+  the normal parser treats as a reset, so the module never sends it before the header is accepted,
+  after the receiver's own CAN, or once EOT has gone out. A cancelled upload leaves a 0-byte file;
+  the module deletes that stub (only when it was not a pre-existing empty file) and refreshes.
 - **WebSocket** - the full 7-test bench suite (YModem upload, 3 MB transfer, cancel, abort, folders,
   job hold/resume/stop) passes against the firmware's own WS listener on `ws://192.168.5.1`
   (port 80, `$307=80`, `$70` = Telnet|Websocket). One earlier boot had no listener at all (ports
@@ -92,18 +98,18 @@ re-finds it across physical ports until one answers `$I`.
 
 Every hardware test has three states and no fourth:
 
-- **Not requested** â€” `SENDERNG_HW_PORT` is unset or whitespace. `[HardwareFact]` skips the test at
+- **Not requested** — `SENDERNG_HW_PORT` is unset or whitespace. `[HardwareFact]` skips the test at
   discovery time, so it reports `Skipped` and never opens a port.
-- **Requested, unavailable** â€” the variable is set, but the port is not enumerated, is not a
+- **Requested, unavailable** — the variable is set, but the port is not enumerated, is not a
   physical device (ghost / Bluetooth SPP), never answers the `$I` handshake, or a premise the test
   itself asserts fails. The test reports `Failed` with that specific reason: asking for hardware and
   not getting it is red, not green.
-- **Requested, available** â€” the assertions run against exactly that port.
+- **Requested, available** — the assertions run against exactly that port.
 
 Selecting a port never involves scanning and has no fallback; the unplug test's bounded reconnect
 re-discovery, described above, is the one exception. A test that nobody asked for is `Skipped`;
 a test that was asked for and cannot open the port it was given, or that fails a premise it
-asserts, is `Failed`. That is why the suite stays green on machines (CI) with no hardware â€” those
+asserts, is `Failed`. That is why the suite stays green on machines (CI) with no hardware — those
 tests are skipped, not passed.
 
 To select only the hardware tests, filter on their category:
@@ -113,7 +119,7 @@ dotnet test tests/SenderNG.Core.Tests --filter "Category=Hardware"   # Skipped u
 dotnet test tests/SenderNG.Core.Tests --filter "Category!=Hardware"  # everything except them
 ```
 
-> Historic COM references in earlier plans (e.g. COM6/COM7) are stale snapshots from old sessions â€”
+> Historic COM references in earlier plans (e.g. COM6/COM7) are stale snapshots from old sessions —
 > the `COM6` fallback that used to exist in the offsets test is gone.
 
 ## The harness
@@ -123,7 +129,7 @@ unit tests**: they open the real serial transport, run the `?` status poll, exch
 and drive actual machine-control commands against the board. Each test constructs its own
 `GrblInfoState` and hands it to `RealGrblService`, so a connect's capability writes land on the
 isolated instance and never touch process-global state (2026-09-19: the old save-in-setup /
-restore-in-`finally` of the `CNC.Core.GrblInfo` static was removed â€” the instance replaced it).
+restore-in-`finally` of the `CNC.Core.GrblInfo` static was removed — the instance replaced it).
 
 They are opt-in via the `SENDERNG_HW_PORT` gate:
 
@@ -160,27 +166,27 @@ on the bench (hold/resume/stop, `$650` folder rows, `CAN CAN` abort, WebSocket l
 
 These run unattended against the board named by `SENDERNG_HW_PORT`:
 
-- **`Connect_polls_live_status_and_exchanges_settings_on_hardware`** â€” `$I` handshake on the
+- **`Connect_polls_live_status_and_exchanges_settings_on_hardware`** — `$I` handshake on the
   pinned port, live `?` reports, raw console lines, `$$` round-trip.
-- **`Offsets_module_writes_and_reads_back_G54_through_G59_on_hardware`** â€” cleans up after itself;
+- **`Offsets_module_writes_and_reads_back_G54_through_G59_on_hardware`** — cleans up after itself;
   pinned port only. Better: a board is already wired to nothing: offsets are safe to write + restore.
-- **`Toggle_dtr_reset_on_connect_is_non_destructive_on_hardware`** â€” verifies the DTR-pulse
+- **`Toggle_dtr_reset_on_connect_is_non_destructive_on_hardware`** — verifies the DTR-pulse
   connect path doesn't brick the connection (targets 8-bit Arduino bootloaders).
-- **`Streams_modal_program_with_ok_replies_on_hardware`** â€” streams a tiny no-motion modal program
+- **`Streams_modal_program_with_ok_replies_on_hardware`** — streams a tiny no-motion modal program
   (`G90\nG21`) through `GCodeProgramStreamer`, expecting per-line ok replies while the `?` poll
   continues during the run.
-- **`Settings_backup_and_restore_round_trips_110_on_hardware`** â€” the settings backup/restore feature's
+- **`Settings_backup_and_restore_round_trips_110_on_hardware`** — the settings backup/restore feature's
   own flow against the board: back up `$$` through the dialog, change `$110` (X max rate) **on the
   board**, restore from the written file, and verify the board took the value back. It proves the
   archive round-trips a real controller's `$$` text, and that the post-apply verify tolerates the
-  board's own formatting (`$110=600` is reported back as `600.000` â€” the grblHAL RP2040 does this).
+  board's own formatting (`$110=600` is reported back as `600.000` — the grblHAL RP2040 does this).
   `$110` is restored in a `finally`, so the board is left exactly as found.
-- **`The_reported_letters_reach_the_kinematics_model_on_hardware`** â€” the machine-kinematics model against
+- **`The_reported_letters_reach_the_kinematics_model_on_hardware`** — the machine-kinematics model against
   real hardware: the connect handshake's own `[AXS:]` letters and axis count are fed to
   `MachineKinematicsResolver`, and the test asserts the model's `BoardLetters` and `LetterFor` are the
   **controller's** letters rather than the conventional `XYZABCUVW` fallback, that the foam preset's
   two-tower layout resolves on that board (plane 0 = indices `[0,1]`, plane 1 = `[2,3]`), and that
-  invariant 10's superset tolerance holds in both directions â€” fewer reported axes than the profile
+  invariant 10's superset tolerance holds in both directions — fewer reported axes than the profile
   declares leaves the extras simply *absent* (not an error), while more reported axes surfaces once as
   `controller.undeclaredAxes`. Connects and reads only; it commands no motion, so it is safe on a board
   that is wired to something. It is the one check that cannot be faked by a simulated controller: the
@@ -188,34 +194,34 @@ These run unattended against the board named by `SENDERNG_HW_PORT`:
 
 ## Interactive (human-in-the-loop) hardware tests
 
-These pause and print prompts (`>>>`) telling you what to do on the bench â€” plug/unplug cable,
+These pause and print prompts (`>>>`) telling you what to do on the bench — plug/unplug cable,
 confirm alarm states, and swap boards between runs. Run one board at a time, **always with
 `SENDERNG_HW_PORT` set**, then swap.
 
-- **`Detects_unplug_and_recovers_when_replugged_on_hardware`** â€” you unplug the USB cable, verify
+- **`Detects_unplug_and_recovers_when_replugged_on_hardware`** — you unplug the USB cable, verify
   the app flips to NOT CONNECTED, then re-plug (possibly on a *different* COM port) and verify a
   clean reconnect.
-- **`Triage_board_identity_unlock_reset_on_hardware`** â€” identify the board, verify live status +
+- **`Triage_board_identity_unlock_reset_on_hardware`** — identify the board, verify live status +
   console burst, exercise **Unlock (`$X`)** and **Reset (realtime 0x18)**, then jog. Run once per
   board.
-- **`Alarm_gating_disables_offsets_saves_on_hardware`** â€” induces a real `ALARM:3` on the wire
+- **`Alarm_gating_disables_offsets_saves_on_hardware`** — induces a real `ALARM:3` on the wire
   (jog then soft-reset), verifies the Offsets editor disables and both saves are refused, then
   `$X` restores saving.
-- **`Offsets_alarm_tooltable_and_g59x_clamp_verified_on_hardware`** â€” the per-board verification
+- **`Offsets_alarm_tooltable_and_g59x_clamp_verified_on_hardware`** — the per-board verification
   battery: identity + capabilities, the **G59.x clamp** (only what the firmware can write), **alarm
   gating**, **tool-table visibility** (grblHAL only), and **offsets write/readback + restore**.
-  This is the one to run on **each** of the three boards to confirm the board matrix behaves as the
+This is the one to run on **each** of the four boards to confirm the board matrix behaves as the
   table above says.
 
-## Interactive session flow (how we actually run the 3-board sweep)
+## Interactive session flow (how we actually run the 4-board sweep)
 
-1. Prompt the user which board to connect and wait â€” never assume a board is already connected.
+1. Prompt the user which board to connect and wait — never assume a board is already connected.
 2. User plugs the board and tells you its COM port.
 3. Run the per-board verification with `SENDERNG_HW_PORT=<port>`.
 4. Report results, then prompt to swap to the next board and repeat.
 
 One real-world caveat encoded in the tests: **grblHAL native-USB boards (RP2040)** in a critical
-alarm (hard/soft limit, e-stop, motor fault) can refuse `$X` with **error:79** â€” a physical reset
+alarm (hard/soft limit, e-stop, motor fault) can refuse `$X` with **error:79** — a physical reset
 after clearing the cause is required to unlock them. With no limit switches wired, floating inputs
 can read as tripped; clearing that float (e.g. `$5`/`$14` inversion to the normally-open state) is
 what unlocks the board again.

@@ -44,6 +44,7 @@ public class LocaleParityTests
         Path.Combine("src", "SenderNG.Modules.Hpgl", "Locale"),
         Path.Combine("src", "SenderNG.Modules.Plotter", "Locale"),
         Path.Combine("src", "SenderNG.Modules.Probing", "Locale"),
+        Path.Combine("src", "SenderNG.Modules.SdCard", "Locale"),
     ];
 
     /// <summary>Every non-en catalog file in the source tree, absolute paths.</summary>

@@ -3,6 +3,8 @@
     "module.sdcard.name": "Carte SD",
     "module.sdcard.description": "Parcourez, téléchargez et supprimez les fichiers de la carte SD du contrôleur.",
     "module.sdcard.showAll": "Afficher tous les types de fichiers",
+    "module.sdcard.folders": "Dossiers",
+    "module.sdcard.foldersHidden": "Les dossiers sont masqués — cochez « Dossiers » pour activer la liste hiérarchique ($650 bit 2).",
     "module.sdcard.free": "{0} libres",
     "module.sdcard.refresh": "Actualiser",
     "module.sdcard.upload": "Envoyer",
@@ -57,6 +59,8 @@
     "module.sdcard.err.open": "Le contrôleur n'a pas pu ouvrir le fichier.",
     "module.sdcard.err.delete": "Le contrôleur n'a pas pu supprimer le fichier.",
     "module.sdcard.err.deleteFolder": "Le dossier n'a pas pu être supprimé — il doit être vide.",
+    "module.sdcard.err.createFolder": "Le dossier n'a pas pu être créé.",
+    "module.sdcard.err.folderUnsupported": "Cette version du contrôleur ne prend pas en charge les commandes de dossier.",
     "module.sdcard.err.code": "Le contrôleur a refusé la demande (erreur {0})."
   }
 }

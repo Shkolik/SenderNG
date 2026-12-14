@@ -101,6 +101,7 @@ public sealed class SdCardClient : IDisposable
     /// <summary>File operations are only safe on an idle machine with no
     /// controller-driven job in progress.</summary>
     public bool IsMachineReady =>
+        _grbl.IsConnected &&
         _latest.Status.StartsWith("Idle", StringComparison.OrdinalIgnoreCase) &&
         _latest.SdStreamFile is null;
 
@@ -110,6 +111,11 @@ public sealed class SdCardClient : IDisposable
         RunAsync(async () =>
         {
             var reply = await ExchangeAsync(SdCardProtocol.MountInfo, ct).ConfigureAwait(false);
+            // $FI only exists in newer FS-stream builds; an older one answers
+            // "unknown command". Treat that as "no mount info" so the listing
+            // itself can still be tried instead of failing the whole refresh.
+            if (reply.IsError && reply.ErrorCode == 3)
+                return (SdCardMountInfo?)null;
             ThrowOnError(reply);
             foreach (var line in reply.Lines)
                 if (SdCardProtocol.ParseMountInfo(line) is { } info)
@@ -122,6 +128,34 @@ public sealed class SdCardClient : IDisposable
         RunAsync(async () =>
         {
             ThrowOnError(await ExchangeAsync(SdCardProtocol.Mount, ct).ConfigureAwait(false));
+            return true;
+        }, ct);
+
+    /// <summary>The controller's <c>$650</c> file-system option bits, or null when
+    /// the build has no such setting.</summary>
+    public Task<int?> ReadFileSystemOptionsAsync(CancellationToken ct = default) =>
+        RunAsync(async () =>
+        {
+            var reply = await ExchangeAsync("$650", ct).ConfigureAwait(false);
+            if (reply.IsError)
+                return (int?)null;
+            foreach (var line in reply.Lines)
+            {
+                var text = line.Trim();
+                if (text.StartsWith("$650=", StringComparison.Ordinal) &&
+                    int.TryParse(text.AsSpan(5), System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture, out var value))
+                    return value;
+            }
+            return (int?)null;
+        }, ct);
+
+    /// <summary>Write the <c>$650</c> file-system option bits.</summary>
+    public Task WriteFileSystemOptionsAsync(int value, CancellationToken ct = default) =>
+        RunAsync(async () =>
+        {
+            ThrowOnError(await ExchangeAsync(
+                "$650=" + value.ToString(System.Globalization.CultureInfo.InvariantCulture), ct).ConfigureAwait(false));
             return true;
         }, ct);
 
@@ -184,8 +218,8 @@ public sealed class SdCardClient : IDisposable
     /// is exactly what g-code is). Progress reports the bytes received so far.
     /// </summary>
     public Task<string> ReadFileTextAsync(string path, IProgress<long>? progress = null,
-        CancellationToken ct = default) =>
-        RunAsync(() => DumpTextAsync(path, progress, ct), ct);
+        CancellationToken ct = default, long? expectedSize = null) =>
+        RunAsync(() => DumpTextAsync(path, progress, ct, expectedSize), ct);
 
     /// <summary>Delete a file (<c>$FD=</c>).</summary>
     public Task DeleteAsync(string path, CancellationToken ct = default) =>
@@ -248,18 +282,38 @@ public sealed class SdCardClient : IDisposable
     /// starts the run, so the sender keeps owning the cycle.
     /// </summary>
     public Task<bool> LoadToRunAsync(string path, string displayName,
-        IProgress<long>? progress = null, CancellationToken ct = default) =>
+        IProgress<long>? progress = null, CancellationToken ct = default, long? expectedSize = null) =>
         RunAsync(async () =>
         {
-            var text = await DumpTextAsync(path, progress, ct).ConfigureAwait(false);
+            var text = await DumpTextAsync(path, progress, ct, expectedSize).ConfigureAwait(false);
             return await _programHost.LoadTextAsync(text, displayName, ct).ConfigureAwait(false);
         }, ct);
 
     /// <summary>The dump exchange itself; the caller already owns the operation gate.</summary>
-    private async Task<string> DumpTextAsync(string path, IProgress<long>? progress, CancellationToken ct)
+    private async Task<string> DumpTextAsync(string path, IProgress<long>? progress, CancellationToken ct,
+        long? expectedSize = null)
     {
         // Quiet: a dumped program is tens of thousands of lines.
-        var reply = await ExchangeAsync(SdCardProtocol.DumpPrefix + path, ct, quiet: true).ConfigureAwait(false);
+        // The dump is unframed: a file containing a line that looks like a reply
+        // ("ok", "error:...") must not end the exchange early. The terminal line is
+        // only accepted once the accumulated content accounts for the listed size
+        // (LF files match exactly; CRLF files differ by one byte per line).
+        long received = 0;
+        var linesSeen = 0;
+        var isLast = (Func<string, bool>)(line =>
+        {
+            if (SdCardProtocol.IsTerminal(line))
+            {
+                if (expectedSize is null || received + linesSeen >= expectedSize.Value)
+                    return true;
+                // A content line that merely looks like a reply still counts.
+            }
+            received += line.Length + 1;
+            linesSeen++;
+            return false;
+        });
+        var reply = await ExchangeAsync(SdCardProtocol.DumpPrefix + path, ct, quiet: true, isLast)
+            .ConfigureAwait(false);
         ThrowOnError(reply);
 
         // The firmware terminates every line with an EOL and appends one at EOF,
@@ -308,6 +362,10 @@ public sealed class SdCardClient : IDisposable
 
     private Task<GrblExchangeResult> ExchangeAsync(string command, CancellationToken ct, bool quiet = false) =>
         _grbl.ExchangeAsync(command, SdCardProtocol.IsTerminal, CommandTimeout, ct, quiet);
+
+    private Task<GrblExchangeResult> ExchangeAsync(string command, CancellationToken ct, bool quiet,
+        Func<string, bool> isLast) =>
+        _grbl.ExchangeAsync(command, isLast, CommandTimeout, ct, quiet);
 
     private static void ThrowOnError(GrblExchangeResult reply)
     {

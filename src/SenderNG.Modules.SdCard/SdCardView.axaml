@@ -95,7 +95,10 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
             <TextBlock Text="{Binding FreeSpaceText}" Classes="caption" IsVisible="{Binding HasFreeSpace}" />
 
-            <CheckBox Content="{Binding ShowAllLabel}" IsChecked="{Binding ShowAllFiles}" FontSize="11" />
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <CheckBox Content="{Binding ShowAllLabel}" IsChecked="{Binding ShowAllFiles}" FontSize="11" />
+                <CheckBox Content="{Binding FoldersLabel}" IsChecked="{Binding FoldersVisible}" FontSize="11" />
+            </StackPanel>
 
             <!-- Inline new-folder entry ($FMD=) -->
             <Border IsVisible="{Binding IsNewFolderVisible}"

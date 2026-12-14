@@ -3,6 +3,8 @@
     "module.sdcard.name": "Tarjeta SD",
     "module.sdcard.description": "Explora, descarga y elimina archivos de la tarjeta SD del controlador.",
     "module.sdcard.showAll": "Mostrar todos los tipos de archivo",
+    "module.sdcard.folders": "Carpetas",
+    "module.sdcard.foldersHidden": "Las carpetas están ocultas: marque «Carpetas» para activar el listado jerárquico ($650 bit 2).",
     "module.sdcard.free": "{0} libres",
     "module.sdcard.refresh": "Actualizar",
     "module.sdcard.upload": "Subir",
@@ -57,6 +59,8 @@
     "module.sdcard.err.open": "El controlador no pudo abrir el archivo.",
     "module.sdcard.err.delete": "El controlador no pudo eliminar el archivo.",
     "module.sdcard.err.deleteFolder": "No se pudo eliminar la carpeta: debe estar vacía.",
+    "module.sdcard.err.createFolder": "No se pudo crear la carpeta.",
+    "module.sdcard.err.folderUnsupported": "Esta versión del controlador no admite comandos de carpetas.",
     "module.sdcard.err.code": "El controlador rechazó la solicitud (error {0})."
   }
 }

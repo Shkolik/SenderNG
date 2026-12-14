@@ -235,6 +235,7 @@ jobs:
             * SenderNG-plugin-plotter-gl - 3D Gcode viewer/plotter (requires OpenGL 3.3; GLES 3.0 on arm64)
             * SenderNG-plugin-probing - Probing module
             * SenderNG-plugin-heightmap-viewer - 3D height-map viewer (requires OpenGL 3.3; GLES 3.0 on arm64)
+            * SenderNG-plugin-sdcard - SD card file browser (controller storage; needs a grblHAL build with the SD card plugin)
           - **SHA256SUMS.txt** — SHA-256 checksums for all zips above
           ---
 

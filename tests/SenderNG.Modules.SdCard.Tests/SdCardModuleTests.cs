@@ -105,6 +105,32 @@ public class SdCardModuleTests
     }
 
     [Fact]
+    public void Every_key_used_in_the_module_sources_exists_in_english()
+    {
+        var keys = ReadKeys(Path.Combine(AppContext.BaseDirectory, "Locale", "en.json"));
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "SenderNG.sln")))
+            root = root.Parent;
+        Assert.NotNull(root);
+
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in Directory.EnumerateFiles(
+                     Path.Combine(root!.FullName, "src", "SenderNG.Modules.SdCard"), "*.cs",
+                     SearchOption.AllDirectories))
+        {
+            foreach (System.Text.RegularExpressions.Match match in
+                     System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(file),
+                         "\"(module\\.sdcard\\.[A-Za-z0-9_.]+)\""))
+                used.Add(match.Groups[1].Value);
+        }
+
+        Assert.NotEmpty(used);
+        var missing = used.Where(key => !keys.Contains(key)).OrderBy(key => key).ToArray();
+        Assert.True(missing.Length == 0,
+            "keys used in code but missing from en.json: " + string.Join(", ", missing));
+    }
+
+    [Fact]
     public void Every_shipped_locale_has_the_same_keys_as_english()
     {
         var directory = Path.Combine(AppContext.BaseDirectory, "Locale");

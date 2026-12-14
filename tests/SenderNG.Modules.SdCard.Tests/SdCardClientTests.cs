@@ -168,6 +168,39 @@ public class SdCardClientTests
     }
 
     [Fact]
+    public async Task Dump_does_not_stop_at_a_line_that_looks_like_a_reply()
+    {
+        // The $F<= stream is unframed: a file line "ok" must not end the exchange.
+        // With the listed size known, only the real terminal is accepted.
+        var (grbl, _, client) = Make();
+        grbl.Responder = command => command == "$F<=/job.nc"
+            ? new GrblExchangeResult(["G0 X1", "ok", "M2", "ok"], "ok")
+            : null;
+
+        var text = await client.ReadFileTextAsync("/job.nc", null, Ct, expectedSize: 12);
+
+        Assert.Equal("G0 X1\nok\nM2\n", text);
+    }
+
+    [Fact]
+    public async Task Listings_and_dumps_are_quiet_exchanges()
+    {
+        var (grbl, _, client) = Make();
+        grbl.Responder = command => command switch
+        {
+            "$F" or "$F+" => new GrblExchangeResult(["[FILE:/job.nc|SIZE:1]"], "ok"),
+            "$F<=/job.nc" => new GrblExchangeResult(["G0 X1"], "ok"),
+            _ => null,
+        };
+
+        await client.ListAsync(all: false, Ct);
+        await client.ReadFileTextAsync("/job.nc", null, Ct);
+
+        Assert.True(grbl.Exchanges.Single(e => e.Command == "$F").Quiet);
+        Assert.True(grbl.Exchanges.Single(e => e.Command == "$F<=/job.nc").Quiet);
+    }
+
+    [Fact]
     public async Task Delete_sends_the_unlink_command_with_the_path()
     {
         var (grbl, _, client) = Make();
@@ -316,8 +349,17 @@ public class SdCardClientTests
         var (grbl, _, client) = Make();
         grbl.Capabilities = grbl.Capabilities with { HasYModemUpload = false };
 
-        await Assert.ThrowsAsync<NotSupportedException>(() =>
-            client.UploadAsync(Path.GetTempFileName(), "job.nc", null, Ct));
+        var path = Path.Combine(Path.GetTempPath(), $"sdcard-{Guid.NewGuid():N}.nc");
+        await File.WriteAllTextAsync(path, "G0 X1\n", Ct);
+        try
+        {
+            await Assert.ThrowsAsync<NotSupportedException>(() =>
+                client.UploadAsync(path, "job.nc", null, Ct));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     [Fact]
@@ -325,8 +367,17 @@ public class SdCardClientTests
     {
         var (_, _, client) = Make();
 
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            client.UploadAsync(Path.GetTempFileName(), "bad:name.nc", null, Ct));
+        var path = Path.Combine(Path.GetTempPath(), $"sdcard-{Guid.NewGuid():N}.nc");
+        await File.WriteAllTextAsync(path, "G0 X1\n", Ct);
+        try
+        {
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                client.UploadAsync(path, "bad:name.nc", null, Ct));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     [Fact]

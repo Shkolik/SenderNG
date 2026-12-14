@@ -55,6 +55,35 @@ public class YModemSenderTests
         public void Report(double value) => Last = value;
     }
 
+    /// <summary>A stream that cancels the transfer right after its first read, so
+    /// the next write is a mid-transfer local cancellation.</summary>
+    private sealed class CancelAfterFirstReadStream(byte[] data, CancellationTokenSource cts) : Stream
+    {
+        private readonly MemoryStream _inner = new(data);
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => _inner.Length;
+        public override long Position { get => _inner.Position; set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count) =>
+            throw new NotSupportedException();
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var read = _inner.Read(buffer.Span);
+            if (read > 0 && !cts.IsCancellationRequested)
+                cts.Cancel();
+            return ValueTask.FromResult(read);
+        }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
     [Fact]
     public void Crc16_matches_the_xmodem_check_value()
     {
@@ -118,7 +147,6 @@ public class YModemSenderTests
 
         var dataOffset = 3 + 128 + 2;
         Assert.Equal(SOH, channel.Written[dataOffset]);
-        Assert.Equal(133, 3 + 128 + 2);
         Assert.Equal(133 + 133 + 1, channel.Written.Count);
     }
 
@@ -155,11 +183,11 @@ public class YModemSenderTests
     }
 
     [Fact]
-    public async Task A_cancelled_upload_still_sends_can_can()
+    public async Task A_upload_cancelled_before_it_starts_sends_nothing()
     {
-        // The receiver waits for the rest of the packet; without CAN it keeps its
-        // stream detached and the controller stops answering commands. The abort
-        // bytes must go out even though the caller's token is already dead.
+        // CAN is 0x18, which the ordinary grbl stream treats as a reset. With no
+        // transfer in progress the bytes would reset the controller instead of
+        // aborting anything, so nothing may be written.
         using var content = new MemoryStream(new byte[300]);
         var channel = new ScriptedByteChannel();
         using var cts = new CancellationTokenSource();
@@ -168,22 +196,42 @@ public class YModemSenderTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             YModemSender.UploadAsync(channel, "cancel.nc", content, content.Length, null, cts.Token));
 
-        Assert.Equal(CAN, channel.Written[^2]);
-        Assert.Equal(CAN, channel.Written[^1]);
+        Assert.Empty(channel.Written);
     }
 
     [Fact]
-    public async Task A_controller_cancel_aborts_and_signals_can_can()
+    public async Task A_controller_cancel_is_not_answered_with_can_can()
     {
+        // The receiver ended the transfer itself and restored its command stream;
+        // another CAN pair would reset the controller.
         using var content = new MemoryStream(new byte[100]);
         var channel = new ScriptedByteChannel();
         channel.EnqueueReply(ACK, C, CAN);
 
-        var ex = await Assert.ThrowsAsync<YModemException>(() =>
+        var ex = await Assert.ThrowsAnyAsync<YModemException>(() =>
             YModemSender.UploadAsync(channel, "cancel.nc", content, content.Length, null,
                 TestContext.Current.CancellationToken));
 
         Assert.Contains("cancelled", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(channel.Written.Count >= 2 &&
+                     channel.Written[^1] == CAN && channel.Written[^2] == CAN,
+            "a receiver-initiated cancel must not be answered with CAN CAN");
+    }
+
+    [Fact]
+    public async Task A_local_cancel_mid_transfer_signals_can_can()
+    {
+        // A transfer is in progress (header accepted), so the receiver is still in
+        // YModem mode and needs the abort sequence to release its stream.
+        using var cts = new CancellationTokenSource();
+        using var content = new CancelAfterFirstReadStream(new byte[300], cts);
+        var channel = new ScriptedByteChannel();
+        channel.EnqueueReply(ACK, C);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            YModemSender.UploadAsync(channel, "cancel.nc", content, content.Length, null, cts.Token));
+
+        Assert.True(channel.Written.Count >= 2, "the frame and the CAN pair were written");
         Assert.Equal(CAN, channel.Written[^2]);
         Assert.Equal(CAN, channel.Written[^1]);
     }
@@ -194,11 +242,13 @@ public class YModemSenderTests
         using var content = new MemoryStream(new byte[100]);
         var channel = new ScriptedByteChannel();
 
-        await Assert.ThrowsAsync<YModemException>(() =>
+        await Assert.ThrowsAnyAsync<YModemException>(() =>
             YModemSender.UploadAsync(channel, "silent.nc", content, content.Length, null,
                 TestContext.Current.CancellationToken));
 
-        // Header retried ten times, then aborted.
-        Assert.Equal((133 * 10) + 2, channel.Written.Count);
+        // Header retried ten times; no CAN pair — the receiver never accepted the
+        // header and may already have timed out, with its stream back in command mode.
+        Assert.Equal(133 * 10, channel.Written.Count);
+        Assert.False(channel.Written[^1] == CAN && channel.Written[^2] == CAN);
     }
 }

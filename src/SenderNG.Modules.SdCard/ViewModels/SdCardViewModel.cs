@@ -69,7 +69,12 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
     private readonly EventHandler _localeHandler;
 
     private bool _busy;
+    // Serializes every operation (quiet refreshes included); _busy only drives the
+    // visual busy panel and is never set by a quiet refresh.
+    private bool _operationInFlight;
+    private bool _pendingQuietRefresh;
     private bool _showAllFiles;
+    private bool _hierarchicalListing = true;
     private string _stateText = string.Empty;
     private string _pathText = "/";
     private string? _freeSpaceAmount;
@@ -80,6 +85,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
     private SdCardEntry? _pendingDelete;
     private string? _pendingUploadPath;
     private string? _pendingUploadName;
+    private long? _pendingUploadExistingSize;
     private bool _newFolderVisible;
     private string _newFolderName = string.Empty;
     private CancellationTokenSource? _cts;
@@ -105,9 +111,10 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         CancelNewFolderCommand = NewCommand(CancelNewFolder, () => _newFolderVisible);
         ConfirmDeleteCommand = NewCommand(ConfirmDeleteAsync, CanConfirmDelete);
         CancelDeleteCommand = NewCommand(CancelDelete, () => _pendingDelete is not null);
-        ConfirmUploadCommand = NewCommand(ConfirmUploadAsync, () => _pendingUploadPath is not null);
+        ConfirmUploadCommand = NewCommand(ConfirmUploadAsync,
+            () => _pendingUploadPath is not null && !_operationInFlight);
         CancelUploadCommand = NewCommand(CancelUpload, () => _pendingUploadPath is not null);
-        CancelOperationCommand = NewCommand(CancelOperation, () => _busy);
+        CancelOperationCommand = NewCommand(CancelOperation, () => _operationInFlight);
 
         _stateSubscription = grbl.State.Subscribe(_ => UiThread.Post(OnMachineStateChanged));
         _connectionHandler = (_, _) => OnConnectionChanged();
@@ -188,6 +195,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(CancelLabel));
         OnPropertyChanged(nameof(CancelOperationLabel));
         OnPropertyChanged(nameof(ShowAllLabel));
+        OnPropertyChanged(nameof(FoldersLabel));
         OnPropertyChanged(nameof(UploadPromptText));
         OnPropertyChanged(nameof(DeletePromptText));
         OnPropertyChanged(nameof(FreeSpaceText));
@@ -249,6 +257,22 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
             _ = RefreshAsync(quiet: true);
         }
     }
+
+    /// <summary>Folder rows and folder commands need hierarchical listing
+    /// (<c>$650</c> bit 2); with it off the firmware's flat listing emits no
+    /// directories at all. The checkbox writes that bit so the two views agree.</summary>
+    public bool FoldersVisible
+    {
+        get => _hierarchicalListing;
+        set
+        {
+            if (_hierarchicalListing == value)
+                return;
+            _ = SetFoldersVisibleAsync(value);
+        }
+    }
+
+    public string FoldersLabel => LocText.Resolve("module.sdcard.folders", "Folders");
 
     // ---- delete confirmation --------------------------------------------
 
@@ -335,13 +359,32 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
     {
         if (!CanRefresh())
         {
-            if (!_busy)
+            if (!_operationInFlight)
                 UpdateAvailabilityState();
             return;
         }
 
         await RunAsync(LocText.Resolve("module.sdcard.reading", "Reading storage…"),
             RefreshCoreAsync, quiet);
+    }
+
+    /// <summary>Writes <c>$650</c> bit 2 (hierarchical listing) and re-reads the listing.</summary>
+    private async Task SetFoldersVisibleAsync(bool enabled)
+    {
+        if (!CanRefresh())
+        {
+            OnPropertyChanged(nameof(FoldersVisible));
+            return;
+        }
+
+        await RunAsync(LocText.Resolve("module.sdcard.reading", "Reading storage…"), async ct =>
+        {
+            var current = await _client.ReadFileSystemOptionsAsync(ct).ConfigureAwait(false) ?? 0;
+            var updated = enabled ? (current | 4) : (current & ~4);
+            if (updated != current)
+                await _client.WriteFileSystemOptionsAsync(updated, ct).ConfigureAwait(false);
+            await RefreshCoreAsync(ct).ConfigureAwait(false);
+        }, quiet: true);
     }
 
     private async Task RefreshCoreAsync(CancellationToken ct)
@@ -355,11 +398,18 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
             info = await _client.ReadMountInfoAsync(ct).ConfigureAwait(false);
         }
 
+        var options = await _client.ReadFileSystemOptionsAsync(ct).ConfigureAwait(false);
+        var hierarchical = options is null || (options.Value & 4) != 0;
         var cwd = await _client.ReadWorkingDirectoryAsync(ct).ConfigureAwait(false);
         var entries = await _client.ListAsync(_showAllFiles, ct).ConfigureAwait(false);
 
         UiThread.Post(() =>
         {
+            if (_hierarchicalListing != hierarchical)
+            {
+                _hierarchicalListing = hierarchical;
+                OnPropertyChanged(nameof(FoldersVisible));
+            }
             _freeSpaceAmount = info?.FreeText;
             OnPropertyChanged(nameof(FreeSpaceText));
             OnPropertyChanged(nameof(HasFreeSpace));
@@ -374,7 +424,10 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
 
             StateText = entries.Count == 0
                 ? LocText.Resolve("module.sdcard.empty", "No files on the controller's storage.")
-                : string.Empty;
+                : !_hierarchicalListing
+                    ? LocText.Resolve("module.sdcard.foldersHidden",
+                        "Folders are hidden — tick Folders to enable hierarchical listing ($650 bit 2).")
+                    : string.Empty;
             RaiseCommandStates();
         });
     }
@@ -396,7 +449,8 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
             async ct =>
             {
                 var progress = MakeProgress(total);
-                var text = await _client.ReadFileTextAsync(file.Path, progress, ct).ConfigureAwait(false);
+                var text = await _client.ReadFileTextAsync(file.Path, progress, ct, file.Size)
+                    .ConfigureAwait(false);
                 await File.WriteAllTextAsync(target, text, ct).ConfigureAwait(false);
                 SetState(LocText.Format("module.sdcard.saved", "Saved {0}.", file.Name));
             });
@@ -414,7 +468,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
             {
                 var progress = MakeProgress(total);
                 var loaded = await _client
-                    .LoadToRunAsync(file.Path, file.Name, progress, ct)
+                    .LoadToRunAsync(file.Path, file.Name, progress, ct, file.Size)
                     .ConfigureAwait(false);
                 SetState(loaded
                     ? LocText.Format("module.sdcard.loadedToRun",
@@ -430,7 +484,9 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         if (entry is not { IsDirectory: true })
             return;
 
-        var target = entry.Name == ".." ? ParentOf(PathText) : entry.Path;
+        // Literal ".." works on every build ($CWD= and the legacy $F= alike);
+        // deriving the parent from PathText would be wrong while $PWD is missing.
+        var target = entry.Name == ".." ? ".." : entry.Path;
         await RunAsync(
             LocText.Format("module.sdcard.opening", "Opening {0}…", entry.DisplayName),
             async ct =>
@@ -440,17 +496,9 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
             });
     }
 
-    /// <summary>".." from "/a/b" is "/a"; from "/a" it is "/".</summary>
-    private static string ParentOf(string path)
-    {
-        var trimmed = path.TrimEnd('/');
-        var slash = trimmed.LastIndexOf('/');
-        return slash <= 0 ? "/" : trimmed[..slash];
-    }
-
     private void BeginDelete()
     {
-        if (_selectedFile is not { IsParent: false } file)
+        if (_selectedFile is not { IsParent: false, IsUnusable: false } file)
             return;
         _pendingDelete = file;
         OnPropertyChanged(nameof(IsDeleteConfirmVisible));
@@ -461,7 +509,8 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
     // ---- new folder ------------------------------------------------------
 
     private bool CanCreateFolder() =>
-        !_busy && _grbl.IsConnected && _client.IsSupported && _client.IsMachineReady;
+        !_operationInFlight && _grbl.IsConnected && _client.IsSupported && _client.IsMachineReady &&
+        _hierarchicalListing;
 
     private void BeginNewFolder()
     {
@@ -476,12 +525,12 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
     }
 
     private bool CanConfirmNewFolder() =>
-        _newFolderVisible && !_busy && _newFolderName.Trim().Length > 0;
+        _newFolderVisible && !_operationInFlight && _newFolderName.Trim().Length > 0;
 
     private async Task ConfirmNewFolderAsync()
     {
         var name = NewFolderName.Trim();
-        if (!SdCardProtocol.IsValidUploadName(name))
+        if (name is "." or ".." || !SdCardProtocol.IsValidUploadName(name))
         {
             SetState(LocText.Resolve("module.sdcard.invalidFolderName",
                 "Folder names are limited to 40 ASCII characters and cannot contain ? ~ ! | : / \\."));
@@ -496,7 +545,22 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
             LocText.Format("module.sdcard.creatingFolder", "Creating {0}…", name),
             async ct =>
             {
-                await _client.CreateDirectoryAsync(path, ct).ConfigureAwait(false);
+                try
+                {
+                    await _client.CreateDirectoryAsync(path, ct).ConfigureAwait(false);
+                }
+                catch (SdCardCommandException ex) when (ex.ErrorCode == 3)
+                {
+                    SetState(LocText.Resolve("module.sdcard.err.folderUnsupported",
+                        "This controller build does not support folder commands."));
+                    return;
+                }
+                catch (SdCardCommandException ex) when (ex.ErrorCode == 84)
+                {
+                    SetState(LocText.Resolve("module.sdcard.err.createFolder",
+                        "The folder could not be created."));
+                    return;
+                }
                 await RefreshCoreAsync(ct).ConfigureAwait(false);
                 SetState(LocText.Format("module.sdcard.folderCreated", "Created folder {0}.", name));
             });
@@ -513,10 +577,19 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
             return;
         }
 
-        var path = await _fileDialogs.OpenFileAsync(
-            LocText.Resolve("module.sdcard.uploadTitle", "Upload file to controller"),
-            "G-code (*.nc;*.ngc;*.gcode;*.gco;*.tap;*.txt)|*.nc;*.ngc;*.gcode;*.gco;*.tap;*.txt",
-            "All files (*.*)|*.*");
+        string? path;
+        try
+        {
+            path = await _fileDialogs.OpenFileAsync(
+                LocText.Resolve("module.sdcard.uploadTitle", "Upload file to controller"),
+                "G-code (*.nc;*.ngc;*.gcode;*.gco;*.tap;*.txt)|*.nc;*.ngc;*.gcode;*.gco;*.tap;*.txt",
+                "All files (*.*)|*.*");
+        }
+        catch (Exception ex)
+        {
+            SetState(Describe(ex));
+            return;
+        }
         if (string.IsNullOrWhiteSpace(path))
             return;
 
@@ -530,20 +603,36 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         }
 
         // YModem truncates an existing name, so an overwrite is confirmed first.
-        if (Files.Any(file => !file.IsDirectory &&
-                              file.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        // The check must see every file: the filtered $F listing hides types the
+        // firmware's whitelist does not know (e.g. .gco), which would be replaced
+        // silently. Fall back to the visible list only if the full listing fails.
+        long? existingSize;
+        try
         {
-            BeginUploadConfirm(path, name);
+            var all = await _client.ListAsync(true, CancellationToken.None).ConfigureAwait(false);
+            existingSize = all.FirstOrDefault(file => !file.IsDirectory &&
+                file.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Size;
+        }
+        catch (Exception)
+        {
+            existingSize = Files.FirstOrDefault(file => !file.IsDirectory &&
+                file.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Size;
+        }
+
+        if (existingSize is not null)
+        {
+            BeginUploadConfirm(path, name, existingSize);
             return;
         }
 
-        await RunUploadAsync(path, name);
+        await RunUploadAsync(path, name, null);
     }
 
-    private void BeginUploadConfirm(string path, string name)
+    private void BeginUploadConfirm(string path, string name, long? existingSize)
     {
         _pendingUploadPath = path;
         _pendingUploadName = name;
+        _pendingUploadExistingSize = existingSize;
         OnPropertyChanged(nameof(IsUploadConfirmVisible));
         OnPropertyChanged(nameof(UploadPromptText));
         RaiseCommandStates();
@@ -555,6 +644,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
             return;
         _pendingUploadPath = null;
         _pendingUploadName = null;
+        _pendingUploadExistingSize = null;
         OnPropertyChanged(nameof(IsUploadConfirmVisible));
         OnPropertyChanged(nameof(UploadPromptText));
         RaiseCommandStates();
@@ -564,25 +654,45 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
     {
         var path = _pendingUploadPath;
         var name = _pendingUploadName;
+        var existingSize = _pendingUploadExistingSize;
         _pendingUploadPath = null;
         _pendingUploadName = null;
+        _pendingUploadExistingSize = null;
         OnPropertyChanged(nameof(IsUploadConfirmVisible));
         OnPropertyChanged(nameof(UploadPromptText));
         RaiseCommandStates();
 
         if (path is not null && name is not null)
-            await RunUploadAsync(path, name);
+            await RunUploadAsync(path, name, existingSize);
     }
 
-    private async Task RunUploadAsync(string path, string name)
+    private async Task RunUploadAsync(string path, string name, long? existingSize)
     {
-        var length = new FileInfo(path).Length;
+        long length;
+        try
+        {
+            length = new FileInfo(path).Length;
+        }
+        catch (Exception ex)
+        {
+            SetState(Describe(ex));
+            return;
+        }
+
         await RunAsync(
             LocText.Format("module.sdcard.uploading", "Uploading {0}…", name),
             async ct =>
             {
-                var progress = MakeUploadProgress(length);
-                await _client.UploadAsync(path, name, progress, ct).ConfigureAwait(false);
+                try
+                {
+                    var progress = MakeUploadProgress(length);
+                    await _client.UploadAsync(path, name, progress, ct).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    await CleanUpFailedUploadAsync(name, existingSize).ConfigureAwait(false);
+                    throw;
+                }
                 await RefreshCoreAsync(ct).ConfigureAwait(false);
 
                 // A file outside the firmware's CNC whitelist exists on the card but
@@ -593,6 +703,29 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
                         name)
                     : LocText.Format("module.sdcard.uploaded", "Uploaded {0}.", name));
             });
+    }
+
+    /// <summary>
+    /// A header-accepted upload that fails or is cancelled leaves a zero-length
+    /// file on the card. Remove that stub and refresh the list; an untouched
+    /// pre-existing empty file (or a non-empty one) is left alone.
+    /// </summary>
+    private async Task CleanUpFailedUploadAsync(string name, long? existingSize)
+    {
+        using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            var all = await _client.ListAsync(true, cleanup.Token).ConfigureAwait(false);
+            var stub = all.FirstOrDefault(file => !file.IsDirectory &&
+                file.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && file.Size == 0);
+            if (stub is not null && (existingSize is null || existingSize > 0))
+                await _client.DeleteAsync(stub.Path, cleanup.Token).ConfigureAwait(false);
+            await RefreshCoreAsync(cleanup.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Best effort: the upload error is what the operator needs to see.
+        }
     }
 
     private Progress<double> MakeUploadProgress(long totalBytes) =>
@@ -640,6 +773,12 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
                         "The folder could not be removed — it must be empty."));
                     return;
                 }
+                catch (SdCardCommandException ex) when (isDirectory && ex.ErrorCode == 3)
+                {
+                    SetState(LocText.Resolve("module.sdcard.err.folderUnsupported",
+                        "This controller build does not support folder commands."));
+                    return;
+                }
                 await RefreshCoreAsync(ct).ConfigureAwait(false);
                 SetState(LocText.Format("module.sdcard.deleted", "Deleted {0}.", file.Name));
             });
@@ -656,19 +795,19 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         new(_ => action(), _ => can());
 
     private bool CanRefresh() =>
-        !_busy && _grbl.IsConnected && _client.IsSupported && _client.IsMachineReady;
+        !_operationInFlight && _grbl.IsConnected && _client.IsSupported && _client.IsMachineReady;
 
     private bool CanDownload() =>
-        !_busy && _client.IsMachineReady && _selectedFile is { IsDirectory: false, IsUnusable: false };
+        !_operationInFlight && _client.IsMachineReady && _selectedFile is { IsDirectory: false, IsUnusable: false };
 
     private bool CanUpload() =>
-        !_busy && _client.IsMachineReady && _client.CanUpload;
+        !_operationInFlight && _client.IsMachineReady && _client.CanUpload;
 
     private bool CanDownloadToRun() =>
-        !_busy && _client.IsMachineReady && _selectedFile is { IsRunnable: true };
+        !_operationInFlight && _client.IsMachineReady && _selectedFile is { IsRunnable: true };
 
     private bool CanDelete() =>
-        !_busy && _client.IsMachineReady && _selectedFile is { IsParent: false };
+        !_operationInFlight && _client.IsMachineReady && _selectedFile is { IsParent: false, IsUnusable: false };
 
     private bool CanConfirmDelete() => CanDelete() && _pendingDelete is not null;
 
@@ -696,12 +835,18 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
     /// </summary>
     private async Task RunAsync(string busyText, Func<CancellationToken, Task> operation, bool quiet = false)
     {
-        if (_busy)
+        if (_operationInFlight)
+        {
+            // A quiet refresh requested during an operation runs right after it.
+            if (quiet)
+                _pendingQuietRefresh = true;
             return;
+        }
 
-        _cts?.Dispose();
-        _cts = new CancellationTokenSource();
-        var ct = _cts.Token;
+        _operationInFlight = true;
+        var cts = new CancellationTokenSource();
+        _cts = cts;
+        var ct = cts.Token;
 
         UiThread.Post(() =>
         {
@@ -730,6 +875,10 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         }
         finally
         {
+            _operationInFlight = false;
+            if (ReferenceEquals(_cts, cts))
+                _cts = null;
+            cts.Dispose();
             UiThread.Post(() =>
             {
                 if (!quiet)
@@ -740,6 +889,11 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
                 }
                 RaiseCommandStates();
             });
+            if (_pendingQuietRefresh)
+            {
+                _pendingQuietRefresh = false;
+                _ = RefreshAsync(quiet: true);
+            }
         }
     }
 

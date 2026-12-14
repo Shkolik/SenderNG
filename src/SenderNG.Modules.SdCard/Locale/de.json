@@ -3,6 +3,8 @@
     "module.sdcard.name": "SD-Karte",
     "module.sdcard.description": "Dateien auf der SD-Karte des Controllers durchsuchen, herunterladen und löschen.",
     "module.sdcard.showAll": "Alle Dateitypen anzeigen",
+    "module.sdcard.folders": "Ordner",
+    "module.sdcard.foldersHidden": "Ordner sind ausgeblendet — „Ordner“ aktivieren, um die hierarchische Auflistung einzuschalten ($650 Bit 2).",
     "module.sdcard.free": "{0} frei",
     "module.sdcard.refresh": "Aktualisieren",
     "module.sdcard.upload": "Hochladen",
@@ -57,6 +59,8 @@
     "module.sdcard.err.open": "Der Controller konnte die Datei nicht öffnen.",
     "module.sdcard.err.delete": "Der Controller konnte die Datei nicht löschen.",
     "module.sdcard.err.deleteFolder": "Der Ordner konnte nicht entfernt werden — er muss leer sein.",
+    "module.sdcard.err.createFolder": "Der Ordner konnte nicht erstellt werden.",
+    "module.sdcard.err.folderUnsupported": "Diese Controller-Firmware unterstützt keine Ordnerbefehle.",
     "module.sdcard.err.code": "Der Controller hat die Anfrage abgelehnt (Fehler {0})."
   }
 }

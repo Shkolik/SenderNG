@@ -189,6 +189,8 @@ public static class SdCardProtocol
     {
         if (string.IsNullOrWhiteSpace(name) || name.Length > 40)
             return false;
+        if (name is "." or "..")
+            return false;
         foreach (var c in name)
         {
             if (c is '?' or '~' or '!' or '|' or ':' or '/' or '\\')

@@ -44,7 +44,7 @@ using CNC.Core.Abstractions;
 namespace SenderNG.Modules.SdCard.Core;
 
 /// <summary>The controller ended (or refused) the transfer.</summary>
-public sealed class YModemException(string message) : Exception(message);
+public class YModemException(string message) : Exception(message);
 
 /// <summary>
 /// Sends one file to grblHAL's SD plugin over YModem (XMODEM-CRC framing). The
@@ -55,7 +55,8 @@ public sealed class YModemException(string message) : Exception(message);
 /// <item>Packet 0 payload is <c>&lt;name&gt;\0&lt;size&gt;\0</c>, zero-padded to 128 bytes.</item>
 /// <item>Data packets are 128 or 1024 bytes (SOH/STX + seq + ~seq + payload + CRC16-CCITT).</item>
 /// <item>The controller answers ACK (then <c>'C'</c> after packet 0 and after EOT), NAK (retry) or CAN CAN (abort).</item>
-/// <item>A cancelled transfer leaves a zero-length file on the card — the module offers to delete it.</item>
+/// <item>A cancelled transfer leaves a zero-length file on the card — the client removes
+/// that zero-length stub when the upload fails or is cancelled.</item>
 /// </list>
 /// </summary>
 public static class YModemSender
@@ -92,19 +93,27 @@ public static class YModemSender
         if (contentLength < 0)
             throw new ArgumentOutOfRangeException(nameof(contentLength));
 
+        // CAN is 0x18, which the normal grbl stream treats as a reset: abort bytes are
+        // only safe while the receiver is known to be inside a YModem transfer and has
+        // not ended it (received CAN or EOT already acknowledged).
+        var receiverEngaged = false;
+        var finishing = false;
         try
         {
-            await SendHeaderAsync(channel, remoteName, contentLength, cancellationToken).ConfigureAwait(false);
+            await SendHeaderAsync(channel, remoteName, contentLength, cancellationToken,
+                () => receiverEngaged = true).ConfigureAwait(false);
 
             var buffer = new byte[1024];
             var sequence = 1;
             long sent = 0, reported = 0;
-            while (true)
+            while (sent < contentLength)
             {
-                var read = await content.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken)
+                var want = (int)Math.Min(buffer.Length, contentLength - sent);
+                var read = await content.ReadAsync(buffer.AsMemory(0, want), cancellationToken)
                     .ConfigureAwait(false);
                 if (read <= 0)
-                    break;
+                    throw new YModemException(
+                        $"The file ended before all {contentLength} bytes were read ({sent} sent).");
 
                 // 128-byte frames for short reads (the firmware trims the last packet
                 // by the declared size, so padding is only framing).
@@ -117,28 +126,35 @@ public static class YModemSender
 
                 sequence = (sequence + 1) & 0xFF;
                 sent += read;
-                if (progress is not null && (sent - reported >= ProgressChunkBytes || read < buffer.Length))
+                if (progress is not null && (sent - reported >= ProgressChunkBytes || sent >= contentLength))
                 {
                     reported = sent;
                     progress.Report(contentLength == 0 ? 1 : Math.Clamp((double)sent / contentLength, 0, 1));
                 }
-
-                if (read < buffer.Length)
-                    break;
             }
 
+            // From here the receiver may already be done (EOT can be ACKed/lost):
+            // abort bytes would land in the normal parser as a reset.
+            finishing = true;
             await FinishAsync(channel, cancellationToken).ConfigureAwait(false);
             progress?.Report(1);
         }
+        catch (ReceiverAbortedException)
+        {
+            // The controller ended the transfer; its stream is already restored.
+            throw;
+        }
         catch
         {
-            await AbortAsync(channel).ConfigureAwait(false);
+            if (receiverEngaged && !finishing)
+                await AbortAsync(channel).ConfigureAwait(false);
             throw;
         }
     }
 
     private static async Task SendHeaderAsync(
-        IGrblByteChannel channel, string remoteName, long contentLength, CancellationToken ct)
+        IGrblByteChannel channel, string remoteName, long contentLength, CancellationToken ct,
+        Action onAccepted)
     {
         var name = Encoding.ASCII.GetBytes(remoteName);
         var size = Encoding.ASCII.GetBytes(contentLength.ToString(CultureInfo.InvariantCulture));
@@ -151,6 +167,7 @@ public static class YModemSender
 
         await SendFrameWithRetryAsync(channel, 0, payload, payload.Length, HeaderReplyWindow, ct)
             .ConfigureAwait(false);
+        onAccepted();
 
         // Packet 0 is acknowledged with ACK followed by 'C' (receiver is ready).
         // Consume the 'C' or it would be read as the reply to the first data packet.
@@ -160,6 +177,8 @@ public static class YModemSender
     private static async Task FinishAsync(IGrblByteChannel channel, CancellationToken ct)
     {
         var reply = await SendAndAwaitAsync(channel, new byte[] { EOT }, DataReplyWindow, ct).ConfigureAwait(false);
+        if (reply == CAN)
+            throw new ReceiverAbortedException("The controller cancelled the transfer.");
         if (reply != ACK)
             throw new YModemException($"The controller did not acknowledge the end of the transfer ({Describe(reply)}).");
 
@@ -177,7 +196,7 @@ public static class YModemSender
             if (reply == ACK)
                 return;
             if (reply == CAN)
-                throw new YModemException("The controller cancelled the transfer.");
+                throw new ReceiverAbortedException("The controller cancelled the transfer.");
             if (reply == C)
                 continue; // a stale trailing 'C' — resend, do not count it as a failure
             // NAK or timeout: retry the same packet.
@@ -256,4 +275,8 @@ public static class YModemSender
         CAN => "CAN",
         _ => $"0x{reply:X2}",
     };
+
+    /// <summary>The receiver ended the transfer itself; never answer it with CAN
+    /// (its stream is already back in command mode, where CAN means reset).</summary>
+    private sealed class ReceiverAbortedException(string message) : YModemException(message);
 }

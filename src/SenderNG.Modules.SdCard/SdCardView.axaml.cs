@@ -71,7 +71,11 @@ public partial class SdCardView : UserControl
         if (DataContext is not SdCardViewModel vm)
             return;
 
-        var entry = (e.Source as Control)?.DataContext as SdCardEntry ?? vm.SelectedFile;
+        // Only a row: a double-click on blank list space must not act on whatever
+        // happened to be selected before.
+        var entry = (e.Source as Control)?.DataContext as SdCardEntry;
+        if (entry is null)
+            return;
         if (entry is { IsDirectory: true })
         {
             _ = vm.NavigateAsync(entry);

@@ -447,7 +447,7 @@ A UI plugin reaches the controller and the loaded program through Core seams ins
 app assembly:
 
 - **Controller** — resolve `IGrblService` from DI. `SendAsync(line)` sends one command and
-  returns its reply; `ExchangeAsync(command, isLast, timeout, ct, quiet)` collects every reply
+  waits for its terminal reply (it throws on a rejected command); `ExchangeAsync(command, isLast, timeout, ct, quiet)` collects every reply
   line up to the terminal predicate without stopping the `?` poll (lists, `$I` dumps, SD
   listings). A quiet exchange keeps its lines out of the Console's `ReceivedLines`; a cancelled
   bulk reply keeps draining in the background, so the next command waits for the tail instead of

@@ -3,6 +3,8 @@
     "module.sdcard.name": "SD-карта",
     "module.sdcard.description": "Просмотр, скачивание и удаление файлов на SD-карте контроллера.",
     "module.sdcard.showAll": "Показывать все типы файлов",
+    "module.sdcard.folders": "Папки",
+    "module.sdcard.foldersHidden": "Папки скрыты — включите «Папки», чтобы включить иерархический список ($650 бит 2).",
     "module.sdcard.free": "свободно {0}",
     "module.sdcard.refresh": "Обновить",
     "module.sdcard.upload": "Загрузить",
@@ -57,6 +59,8 @@
     "module.sdcard.err.open": "Контроллер не смог открыть файл.",
     "module.sdcard.err.delete": "Контроллер не смог удалить файл.",
     "module.sdcard.err.deleteFolder": "Не удалось удалить папку — она должна быть пустой.",
+    "module.sdcard.err.createFolder": "Не удалось создать папку.",
+    "module.sdcard.err.folderUnsupported": "Эта прошивка контроллера не поддерживает команды для папок.",
     "module.sdcard.err.code": "Контроллер отклонил запрос (ошибка {0})."
   }
 }

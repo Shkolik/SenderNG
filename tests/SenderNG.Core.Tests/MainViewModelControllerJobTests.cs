@@ -49,6 +49,7 @@ namespace SenderNG.Core.Tests;
 /// the normal sends, keep only the cycle bar's hold/resume/stop (realtime bytes)
 /// and show what the controller is running.
 /// </summary>
+[Collection("LocalizationState")]
 public class MainViewModelControllerJobTests
 {
     private sealed class FakeStateService : IGrblService
