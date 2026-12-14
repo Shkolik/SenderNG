@@ -1,0 +1,130 @@
+<!--
+SdCardView.axaml - SD-card flyout: browse, download, load-to-run and delete
+
+Copyright (c) 2026 Andrew Shkolik
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+· Redistributions of source code must retain the above copyright notice, this
+list of conditions and the following disclaimer.
+
+· Redistributions in binary form must reproduce the above copyright notice, this
+list of conditions and the following disclaimer in the documentation and/or
+other materials provided with the distribution.
+
+· Neither the name of the copyright holder nor the names of its contributors may
+be used to endorse or promote products derived from this software without
+specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+-->
+
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:SenderNG.Modules.SdCard.ViewModels"
+             xmlns:core="clr-namespace:SenderNG.Modules.SdCard.Core"
+             mc:Ignorable="d" d:DesignWidth="420" d:DesignHeight="640"
+             x:Class="SenderNG.Modules.SdCard.SdCardView"
+             x:DataType="vm:SdCardViewModel"
+             Width="410">
+
+    <UserControl.Styles>
+        <Style Selector="TextBlock.caption">
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="Foreground" Value="{DynamicResource Sender.Text.Caption}" />
+        </Style>
+        <Style Selector="TextBlock.line">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource Sender.Text.Primary}" />
+        </Style>
+        <Style Selector="Button.act">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Padding" Value="8,2" />
+        </Style>
+    </UserControl.Styles>
+
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="6" Margin="6">
+
+            <!-- Current directory + refresh -->
+            <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
+                <TextBlock Text="{Binding PathText}" Classes="line" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding PathText}" />
+                <Button Grid.Column="1" Content="{Binding RefreshLabel}" Command="{Binding RefreshCommand}"
+                        Classes="act" Margin="6,0,0,0" />
+            </Grid>
+
+            <TextBlock Text="{Binding FreeSpaceText}" Classes="caption" IsVisible="{Binding HasFreeSpace}" />
+
+            <CheckBox Content="{Binding ShowAllLabel}" IsChecked="{Binding ShowAllFiles}" FontSize="11" />
+
+            <!-- File list: name + size, directories first -->
+            <Border BorderBrush="{DynamicResource Sender.Border}" BorderThickness="1"
+                    Background="{DynamicResource Sender.Bg.Panel}">
+                <ListBox x:Name="FileList" ItemsSource="{Binding Files}" SelectedItem="{Binding SelectedFile}"
+                         Background="Transparent" BorderThickness="0" MinHeight="200" MaxHeight="360"
+                         DoubleTapped="OnFileDoubleTapped">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="core:SdCardEntry">
+                            <Grid ColumnDefinitions="*,Auto" Margin="0,1">
+                                <TextBlock Text="{Binding DisplayName}" Classes="line"
+                                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Path}" />
+                                <TextBlock Grid.Column="1" Text="{Binding DisplaySize}" Classes="caption"
+                                           VerticalAlignment="Center" Margin="8,0,0,0" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Border>
+
+            <!-- Inline delete confirmation: a destructive action never fires on one click -->
+            <Border IsVisible="{Binding IsDeleteConfirmVisible}"
+                    Background="{DynamicResource Sender.Bg.Chrome}"
+                    BorderBrush="{DynamicResource Sender.Border}" BorderThickness="1" Padding="6">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="{Binding DeletePromptText}" Classes="line" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Button Content="{Binding ConfirmDeleteLabel}" Command="{Binding ConfirmDeleteCommand}" Classes="act" />
+                        <Button Content="{Binding CancelLabel}" Command="{Binding CancelDeleteCommand}" Classes="act" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Empty state / error / result -->
+            <TextBlock Text="{Binding StateText}" IsVisible="{Binding HasStateText}"
+                       Classes="caption" TextWrapping="Wrap" />
+
+            <!-- Busy + progress -->
+            <StackPanel IsVisible="{Binding IsBusy}" Spacing="4">
+                <TextBlock Text="{Binding BusyText}" Classes="caption" TextWrapping="Wrap" />
+                <ProgressBar Value="{Binding ProgressValue}" Minimum="0" Maximum="100" Height="4"
+                             IsIndeterminate="{Binding IsProgressIndeterminate}" />
+                <Button Content="{Binding CancelOperationLabel}" Command="{Binding CancelOperationCommand}"
+                        Classes="act" HorizontalAlignment="Left" />
+            </StackPanel>
+
+            <!-- Actions: the sender owns the cycle, so a file is only ever loaded into the Program tab -->
+            <WrapPanel Orientation="Horizontal" Margin="0,2,0,0">
+                <Button Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}" Classes="act" Margin="0,0,6,4" />
+                <Button Content="{Binding DownloadToRunLabel}" Command="{Binding DownloadToRunCommand}" Classes="act" Margin="0,0,6,4" />
+                <Button Content="{Binding DeleteLabel}" Command="{Binding DeleteCommand}" Classes="act" Margin="0,0,6,4" />
+            </WrapPanel>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

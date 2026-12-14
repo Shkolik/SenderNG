@@ -50,6 +50,7 @@
     <ProjectReference Include="..\SenderNG.Modules.Plotter\SenderNG.Modules.Plotter.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\SenderNG.Modules.Plotter.GL\SenderNG.Modules.Plotter.GL.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\SenderNG.Modules.Probing\SenderNG.Modules.Probing.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\SenderNG.Modules.SdCard\SenderNG.Modules.SdCard.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>
@@ -134,6 +135,14 @@
     </None>
     <None Include="..\SenderNG.Modules.Probing\Locale\**\*.json">
       <Link>Modules\probing\Locale\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="..\SenderNG.Modules.SdCard\bin\$(Configuration)\$(TargetFramework)\SenderNG.Modules.SdCard.dll">
+      <Link>Modules\SenderNG.Modules.SdCard.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="..\SenderNG.Modules.SdCard\Locale\**\*.json">
+      <Link>Modules\sdcard\Locale\%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>

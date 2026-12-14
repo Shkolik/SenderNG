@@ -1,0 +1,289 @@
+/*
+ * SdCardViewModelTests.cs - flyout state machine against a scripted controller
+ */
+
+/*
+
+Copyright (c) 2026 Andrew Shkolik
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+· Redistributions of source code must retain the above copyright notice, this
+list of conditions and the following disclaimer.
+
+· Redistributions in binary form must reproduce the above copyright notice, this
+list of conditions and the following disclaimer in the documentation and/or
+other materials provided with the distribution.
+
+· Neither the name of the copyright holder nor the names of its contributors may
+be used to endorse or promote products derived from this software without
+specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+*/
+
+using CNC.Core.Abstractions;
+using CNC.Core.Services;
+using SenderNG.Modules.SdCard.Core;
+using SenderNG.Modules.SdCard.Settings;
+using SenderNG.Modules.SdCard.ViewModels;
+
+namespace SenderNG.Modules.SdCard.Tests;
+
+public class SdCardViewModelTests : IDisposable
+{
+    private readonly string _settingsDir =
+        Path.Combine(Path.GetTempPath(), "senderng-sdcard-tests-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_settingsDir, recursive: true); } catch { /* best effort */ }
+    }
+
+    private (FakeGrblService Grbl, FakeProgramHost Host, SdCardClient Client,
+        SdCardSettingsStore Settings, SdCardViewModel Vm) Make()
+    {
+        var grbl = new FakeGrblService();
+        var host = new FakeProgramHost();
+        var client = new SdCardClient(grbl, host);
+        var settings = new SdCardSettingsStore(new SettingsService(_settingsDir));
+        var vm = new SdCardViewModel(grbl, client, settings);
+        return (grbl, host, client, settings, vm);
+    }
+
+    private static Func<string, GrblExchangeResult?> Storage(
+        string[] entries, string mountInfo = "[FS:FatFs@/ size 3.72 GB, free 2.10 GB]")
+        => command => command switch
+        {
+            "$FI" => new GrblExchangeResult([mountInfo], "ok"),
+            "$PWD" => new GrblExchangeResult(["[CWD:/]"], "ok"),
+            "$F" or "$F+" => new GrblExchangeResult(entries, "ok"),
+            _ => null,
+        };
+
+    [Fact]
+    public async Task Refresh_lists_files_and_reports_free_space()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Responder = Storage(["[FILE:/job.nc|SIZE:1234]", "[FILE:/sub|SIZE:-1]"]);
+
+        await vm.RefreshAsync();
+
+        Assert.Equal(2, vm.Files.Count);
+        // Directories sort first.
+        Assert.True(vm.Files[0].IsDirectory);
+        Assert.Equal("sub", vm.Files[0].Name);
+        Assert.Equal("job.nc", vm.Files[1].Name);
+        Assert.Equal("2.10 GB free", vm.FreeSpaceText);
+        Assert.Equal("/", vm.PathText);
+        Assert.False(vm.HasStateText);
+    }
+
+    [Fact]
+    public async Task Refresh_mounts_on_demand_when_no_drive_is_reported()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        var infoCalls = 0;
+        grbl.Responder = command => command switch
+        {
+            "$FI" => ++infoCalls == 1
+                ? new GrblExchangeResult([], "ok")
+                : new GrblExchangeResult(["[FS:FatFs@/ size 3.72 GB, free 2.10 GB]"], "ok"),
+            "$PWD" => new GrblExchangeResult(["[CWD:/]"], "ok"),
+            "$F" => new GrblExchangeResult(["[FILE:/job.nc|SIZE:1]"], "ok"),
+            _ => null,
+        };
+
+        await vm.RefreshAsync();
+
+        Assert.Contains("$FM", grbl.Sent);
+        Assert.Single(vm.Files);
+    }
+
+    [Fact]
+    public async Task An_empty_card_reports_the_empty_state()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Responder = Storage([]);
+
+        await vm.RefreshAsync();
+
+        Assert.Empty(vm.Files);
+        Assert.Contains("No files", vm.StateText);
+    }
+
+    [Fact]
+    public async Task An_unsupported_controller_explains_itself()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Capabilities = grbl.Capabilities with { HasFileSystem = false, HasSdCard = false };
+
+        await vm.RefreshAsync();
+
+        Assert.Contains("not supported", vm.StateText);
+        Assert.False(vm.RefreshCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task A_disconnected_sender_says_so()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.IsConnected = false;
+
+        await vm.RefreshAsync();
+
+        Assert.Contains("Not connected", vm.StateText);
+    }
+
+    [Fact]
+    public async Task A_busy_controller_disables_the_operations()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Responder = Storage(["[FILE:/job.nc|SIZE:1]"]);
+        await vm.RefreshAsync();
+        vm.SelectedFile = vm.Files.Single(f => f.Name == "job.nc");
+
+        grbl.PushState(state => state.Status = "Run");
+
+        Assert.False(vm.RefreshCommand.CanExecute(null));
+        Assert.False(vm.DownloadCommand.CanExecute(null));
+        Assert.False(vm.DeleteCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task A_controller_driven_job_blocks_file_operations()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Responder = Storage(["[FILE:/job.nc|SIZE:1]"]);
+        await vm.RefreshAsync();
+        vm.SelectedFile = vm.Files.Single(f => f.Name == "job.nc");
+
+        grbl.PushState(state => state.SdStreamFile = "job.nc");
+
+        Assert.False(vm.DeleteCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Download_to_run_hands_the_file_to_the_program_tab()
+    {
+        var (grbl, host, _, _, vm) = Make();
+        grbl.Responder = command => command switch
+        {
+            "$F<=/job.nc" => new GrblExchangeResult(["G21", "G0 X1", "M2"], "ok"),
+            _ => Storage(["[FILE:/job.nc|SIZE:12]"])(command),
+        };
+        await vm.RefreshAsync();
+        vm.SelectedFile = vm.Files[0];
+
+        vm.DownloadToRunCommand.Execute(null);
+
+        await WaitUntil(() => host.LoadedName == "job.nc");
+        Assert.Equal("G21\nG0 X1\nM2\n", host.LoadedText);
+        Assert.Contains("Loaded job.nc", vm.StateText);
+        Assert.Contains("press Start", vm.StateText);
+    }
+
+    [Fact]
+    public async Task Download_to_run_is_refused_for_directories_and_macros()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Responder = Storage(["[FILE:/sub|SIZE:-1]", "[FILE:/P100.macro|SIZE:3]", "[FILE:/job.nc|SIZE:1]"]);
+        await vm.RefreshAsync();
+
+        vm.SelectedFile = vm.Files.Single(f => f.IsDirectory);
+        Assert.False(vm.DownloadToRunCommand.CanExecute(null));
+
+        vm.SelectedFile = vm.Files.Single(f => f.Name.EndsWith(".macro", StringComparison.Ordinal));
+        Assert.False(vm.DownloadToRunCommand.CanExecute(null));
+        Assert.True(vm.DownloadCommand.CanExecute(null)); // a macro can still be saved
+
+        vm.SelectedFile = vm.Files.Single(f => f.Name == "job.nc");
+        Assert.True(vm.DownloadToRunCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Delete_is_two_step_and_only_then_sends_the_command()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Responder = Storage(["[FILE:/old.nc|SIZE:1]"]);
+        await vm.RefreshAsync();
+        vm.SelectedFile = vm.Files[0];
+
+        vm.DeleteCommand.Execute(null);
+        Assert.True(vm.IsDeleteConfirmVisible);
+        Assert.Contains("/old.nc", vm.DeletePromptText);
+        Assert.DoesNotContain(grbl.Sent, command => command.StartsWith("$FD=", StringComparison.Ordinal));
+
+        vm.ConfirmDeleteCommand.Execute(null);
+        await WaitUntil(() => grbl.Sent.Contains("$FD=/old.nc"));
+        await WaitUntil(() => !vm.IsDeleteConfirmVisible);
+    }
+
+    [Fact]
+    public async Task Cancelling_the_delete_prompt_never_sends_anything()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Responder = Storage(["[FILE:/old.nc|SIZE:1]"]);
+        await vm.RefreshAsync();
+        vm.SelectedFile = vm.Files[0];
+
+        vm.DeleteCommand.Execute(null);
+        vm.CancelDeleteCommand.Execute(null);
+
+        Assert.False(vm.IsDeleteConfirmVisible);
+        Assert.DoesNotContain(grbl.Sent, command => command.StartsWith("$FD=", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Show_all_switches_the_listing_command_and_persists()
+    {
+        var (grbl, _, _, settings, vm) = Make();
+        grbl.Responder = Storage(["[FILE:/job.nc|SIZE:1]"]);
+        await vm.RefreshAsync();
+
+        vm.ShowAllFiles = true;
+        await WaitUntil(() => grbl.Sent.Contains("$F+"));
+
+        Assert.True(settings.Load().ShowAllFiles);
+    }
+
+    [Fact]
+    public async Task A_listing_error_is_surfaced_with_its_meaning()
+    {
+        var (grbl, _, _, _, vm) = Make();
+        grbl.Responder = command => command switch
+        {
+            "$FI" => new GrblExchangeResult(["[FS:FatFs@/ size 1 GB]"], "ok"),
+            "$PWD" => new GrblExchangeResult(["[CWD:/]"], "ok"),
+            "$F" => new GrblExchangeResult([], "error:65"),
+            _ => null,
+        };
+
+        await vm.RefreshAsync();
+
+        Assert.Contains("Storage unavailable", vm.StateText);
+    }
+
+    private static async Task WaitUntil(Func<bool> condition, int timeoutMs = 3000)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline)
+                throw new TimeoutException("condition not met within the test window");
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+    }
+}

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- UI plugin: references Avalonia because CreateView returns a Control.
+         Pinned to the version the host resolves (a floating 12.* once crashed
+         startup with TypeLoadException). -->
+    <PackageReference Include="Avalonia" Version="12.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SenderNG.Core\SenderNG.Core.csproj" />
+    <ProjectReference Include="..\SenderNG.Modules.Common\SenderNG.Modules.Common.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SenderNG.Modules.SdCard.Tests" />
+  </ItemGroup>
+
+</Project>
