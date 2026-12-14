@@ -25,8 +25,10 @@ re-opened the **height-map 3D preview** gate; it is now **landed** (2026-10-12)
 
 **Shipped (2026-12-13):** `src/SenderNG.Modules.SdCard` is a flyout plugin
 (hidden until enabled) over the controller's own storage: `$FI` availability and
-free space, mount-on-demand, `$F`/`$F+` listings in both `$650` modes, download
-(`$F<=`), delete (`$FD=`) and YModem upload. With the sender connected the
+free space, mount-on-demand, `$F`/`$F+` listings in both `$650` modes (flat and
+hierarchical, folder rows bold, `..` navigation), download (`$F<=`), delete
+(`$FD=`/`$FRD=`), create folder (`$FMD=`), "show all file types" and YModem
+upload; catalogs in en/ru/de/es/fr. With the sender connected the
 sender owns the cycle, so there is **no run-from-storage**: "download to run"
 dumps the file through the normal program-load gate and the operator presses
 Start. A job started from the machine's screen (or by an `$F=` typed into MDI)
@@ -41,9 +43,12 @@ multi-line exchange (with a quiet mode for bulk replies), a raw byte channel for
 YModem (serial, TCP and WebSocket), and `IProgramHost` so plugins load g-code
 through the app's parse/validate/limits gate.
 
-**Deferred:** bench verification on the T41U5XBB (`SDCARD_ENABLE=2` firmware) —
-see `docs/plans/2026-12-13-sdcard-module.md` for the T1 stop-semantics test and
-the upload/abort checklist. FTP transfer and directory creation are out of scope.
+**Bench-verified (2026-12-13, T41U5XBB, grblHAL 1.1f, SDCARD v1.30):** Telnet and WebSocket
+(the full seven-test bench suite: mount/list, 3 MB upload/download, cancel with quiet drain,
+upload abort via CAN CAN, folder create/navigate/remove, hold/resume/0x19 stop, binary `0xFF`
+payload). See `docs/hardware-testing.md`. Limits: the listing protocol carries no file dates
+(no date column/sort), folders are deleted only when empty, FTP transfer and `$FU` unmount are
+out of scope, and the card is fixed storage (no card-detect on this driver).
 
 ## Controller capability detection (grbl handshake) — DONE
 

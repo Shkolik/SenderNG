@@ -439,7 +439,33 @@ Use semantic tokens from `src/SenderNG/Themes/SenderTheme.axaml`:
 - Never hardcode colors (including `White`/`Black`); `Transparent` is the only literal.
 - Always `DynamicResource`, never `StaticResource` — the theme switches live.
 - If your control draws in code, resolve the token at draw time (see `PlotterCanvas.Brush`)
-  or react to `ActualThemeVariantChanged` (see `PlotterGlView`).
+    or react to `ActualThemeVariantChanged` (see `PlotterGlView`).
+
+### 6.2 Controller and program access
+
+A UI plugin reaches the controller and the loaded program through Core seams instead of the
+app assembly:
+
+- **Controller** — resolve `IGrblService` from DI. `SendAsync(line)` sends one command and
+  returns its reply; `ExchangeAsync(command, isLast, timeout, ct, quiet)` collects every reply
+  line up to the terminal predicate without stopping the `?` poll (lists, `$I` dumps, SD
+  listings). A quiet exchange keeps its lines out of the Console's `ReceivedLines`; a cancelled
+  bulk reply keeps draining in the background, so the next command waits for the tail instead of
+  reading the previous reply.
+- **Binary protocols** — `OpenByteChannelAsync` hands the transport's read side to the caller
+  (`IGrblByteChannel`, implemented by serial, TCP and WebSocket). The line reader and status
+  poll stop while the channel is open and sends are refused; disposing the channel restores the
+  reader and asks for a fresh status report. The YModem upload in `SenderNG.Modules.SdCard` is
+  the reference user (including `CAN CAN` on cancellation — the firmware keeps its stream
+  detached until it sees the abort sequence).
+- **Program** — `IProgramHost.LoadTextAsync(text, displayName, ct)` loads in-memory g-code
+  through the same parse/validate/tool-change/limits gate as File → Open, on the UI thread (the
+  host raises property changes on bound state and may show the tool-change prompt). It adds no
+  recent-file entry and does not start a run.
+- **Observer mode** — while the controller streams its own file (`MachineState.SdStreamFile`
+  non-null) grblHAL drops non-realtime input, so `SendAsync` refuses and only realtime bytes
+  (hold/resume/stop) reach the controller. Gate on the SD field, not the status word: the
+  controller reports `Idle` between blocks.
 
 ## 7. Testing your plugin
 

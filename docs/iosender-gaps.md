@@ -385,11 +385,14 @@ Explicitly deferred per `docs/ROADMAP.md`. Tick when deliberately started.
 - [x] **SD card view** — **LANDED (2026-12-13)**, greenfield rather than a port
   (`SenderNG.Modules.SdCard`): flyout listing of the controller's storage
   (`$F`/`$F+`, both `$650` listing modes), free space (`$FI`), mount-on-demand,
-  download (`$F<=`), delete (`$FD=`), YModem upload over a raw byte channel, and
-  "download to run" (loads into the Program tab; the operator starts it, so the
-  sender keeps owning the cycle). Controller-started jobs are observed, not
-  fought: the cycle-bar indicator shows the file/progress and only hold, resume
-  and stop (0x19, bench-verified to abort the stream and close the file) reach the machine.
+  download (`$F<=`), delete (`$FD=`/`$FRD=`), create folder (`$FMD=`), "show all
+  file types", YModem upload over a raw byte channel, and "download to run" (loads
+  into the Program tab; the operator starts it, so the sender keeps owning the
+  cycle). Folders are bold and open on double-click; the `..` row navigates up.
+  Catalogs in en/ru/de/es/fr. Controller-started jobs are observed, not fought: the
+  cycle-bar indicator shows the file/progress and only hold, resume and stop (0x19,
+  bench-verified to abort the stream and close the file) reach the machine. The
+  firmware listing has no file dates, so there is no date column or date sort.
 - [ ] **Camera** (`CNC Controls Camera`, AForge/V4L2) + Camera menu.
 - [ ] **THC monitor / PID log** (`THCMonitorControl`, `PIDLogView`).
 - [ ] **Trinamic view** (`TrinamicView`).
@@ -469,7 +472,7 @@ Explicitly deferred per `docs/ROADMAP.md`. Tick when deliberately started.
 | StepperCalibrationWizard | `Settings-menu` stepper-calibration module | done (2026-09-19) |
 | GCodeViewer / RenderControl | `Modules/Plotter` plugin | done (2026-09-08) — flat quadrant views + iso loft, frontier coloring (P2); sibling `Modules/Plotter.GL` adds a 3D OpenGL orbit view (2026-10-08+, hidden by default). The per-plane axis mapping the plotter used to own is gone (2026-10-14): the machine profile declares the planes and the mapping follows from each axis's direction, so this no longer couples the plotter to the machine schema |
 | ProbeVerify / ConfigControl / MacroDialog | probing preflight (`ProbeVerifyViewModel`, `IMacroCatalog` selectors) | done (2026-11-29) — verification/status gates + optional pre/post macros from the Macro module |
-| SDCardView | — | deferred (P4) |
+| SDCardView | `SenderNG.Modules.SdCard` (first-party plugin, runtime-discovered) | done (2026-12-13) — greenfield flyout: mount, list/navigate (flat + hierarchical), upload/download/delete, create/delete empty folder, download-to-run; controller-driven jobs are observed, not fought |
 | Camera | — | deferred (P4) |
 | Lathe wizards | — | deferred (P4) |
 | Dragknife | — | deferred (P4) |

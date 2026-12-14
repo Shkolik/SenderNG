@@ -276,6 +276,21 @@ Example plugin catalog:
 }
 ```
 
+### Plugin view models must re-read bound labels
+
+A plugin view cannot use the app's `{loc:Loc}` markup (separate assembly); it binds plain
+ViewModel properties that resolve through `LocalizationService` each time they are read. Those
+bindings evaluate **once**, and the shell applies the saved language *after* the UI is built —
+so a label stays in the startup language unless the ViewModel re-raises it:
+
+- subscribe to `LocalizationService.Changed` (capture the service from DI in
+  `IModuleSettingsProvider.AttachServices`) and raise `PropertyChanged` for every label;
+- also re-read labels when the view is attached / its DataContext changes, which covers a
+  module whose view model was built before the locale was applied;
+- a plugin's own `LocText` helper may hold the service injected at attach time, falling back to
+  `LocalizationService.Current`. Every shipped locale must carry the same key set — the SD-card
+  module's test asserts that parity.
+
 ---
 
 ## Testing

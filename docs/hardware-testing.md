@@ -133,6 +133,29 @@ SENDERNG_HW_PORT=COM9 dotnet test tests/SenderNG.Core.Tests \
   --filter "Category=Hardware"
 ```
 
+### Network hardware tests (SD-card module)
+
+The SD-card bench (`tests/SenderNG.Modules.SdCard.Tests/SdCardHardwareTests.cs`, also
+`Category=Hardware`) talks to a board on the network instead of a serial port. Its gate is
+`SENDERNG_HW_TCP`:
+
+```bash
+# Telnet (raw TCP) transport
+SENDERNG_HW_TCP=192.168.5.1:23 dotnet test tests/SenderNG.Modules.SdCard.Tests \
+  --filter "Category=Hardware"
+# the same suite over the firmware's WebSocket (ws://host[:port])
+SENDERNG_HW_TCP=ws://192.168.5.1 dotnet test tests/SenderNG.Modules.SdCard.Tests \
+  --filter "Category=Hardware"
+```
+
+Unset means the tests `Assert.Skip` (reported as Skipped, never Passed). Unlike the serial gate
+the check is at run time, because xUnit v3 rejects a custom fact attribute with a nullable
+`int` constructor parameter. The suite mounts the card on demand (`$FM`), unlocks a boot alarm
+with `$X` when allowed, stops a leftover controller job with `0x19`, creates its own fixtures
+(files, a folder via `$FMD=`) and deletes them; it expects an inserted FAT32 card. See the SD
+card bench section above for the board setup (`SDCARD_ENABLE=2`) and the firmware quirks found
+on the bench (hold/resume/stop, `$650` folder rows, `CAN CAN` abort, WebSocket listener).
+
 ## Automated (no human) hardware tests
 
 These run unattended against the board named by `SENDERNG_HW_PORT`:

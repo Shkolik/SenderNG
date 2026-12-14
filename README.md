@@ -82,6 +82,8 @@ SenderNG is a focused fork of ioSender. The main differences are cross-platform 
 ![Macros widget](/docs/images/macros.png)
 
 - Excellon & HPGL converters
+
+- SD card browser. Browse the controller's own storage (grblHAL SD card): upload, download, delete files, create and delete empty folders, and load one into the program ("download to run"). Hidden until enabled in App Settings; requires a grblHAL build with the SD card plugin and its filesystem stream plugin.
 - Outline
 - Coolant/mist control
 - MDI
