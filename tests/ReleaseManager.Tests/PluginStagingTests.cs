@@ -1,4 +1,4 @@
-﻿/*
+/*
  * PluginStagingTests.cs - tests for the plugin drop-in staging rules
  */
 
@@ -165,13 +165,51 @@ public class PluginStagingTests
         File.WriteAllText(Path.Combine(publish, "SenderNG.Core.dll"), "core");
         var winLib = Path.Combine(publish, "runtimes", "win-x64", "lib", "net8.0");
         Directory.CreateDirectory(winLib);
-        File.WriteAllText(Path.Combine(winLib, "System.IO.Ports.dll"), "riddep");
+        File.WriteAllText(Path.Combine(winLib, "Private.Native.dll"), "riddep");
 
         var project = TempDir.New();
         var dest = TempDir.New();
         PluginStaging.Stage(publish, project, "probing", dest, new SilentLog());
 
-        Assert.True(File.Exists(Path.Combine(dest, "probing", "System.IO.Ports.dll")));
+        Assert.True(File.Exists(Path.Combine(dest, "probing", "Private.Native.dll")));
+    }
+
+    [Fact]
+    public void Stage_reuses_assemblies_the_core_bundle_already_ships()
+    {
+        // A plugin publish carries its transitive closure. Assemblies the host
+        // already provides (System.Reactive, System.IO.Ports, ...) are loaded from
+        // the app folder, so the plugin must not bundle a second copy — the debug
+        // build's Modules/<id>/ holds only Locale for the same reason.
+        var publish = TempDir.New();
+        var project = TempDir.New();
+        var dest = TempDir.New();
+        var host = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "System.Reactive.dll", "System.IO.Ports.dll", "MicroCom.Runtime.dll",
+            "Microsoft.Extensions.DependencyInjection.Abstractions.dll",
+        };
+        File.WriteAllText(Path.Combine(publish, "SenderNG.Modules.SdCard.dll"), "mod");
+        File.WriteAllText(Path.Combine(publish, "SenderNG.Modules.SdCard.deps.json"), "{}");
+        File.WriteAllText(Path.Combine(publish, "System.Reactive.dll"), "host");
+        File.WriteAllText(Path.Combine(publish, "System.IO.Ports.dll"), "host");
+        File.WriteAllText(Path.Combine(publish, "MicroCom.Runtime.dll"), "host");
+        File.WriteAllText(Path.Combine(publish, "Microsoft.Extensions.DependencyInjection.Abstractions.dll"), "host");
+        File.WriteAllText(Path.Combine(publish, "Private.Dependency.dll"), "private");
+        var winLib = Path.Combine(publish, "runtimes", "win-x64", "lib", "net8.0");
+        Directory.CreateDirectory(winLib);
+        File.WriteAllText(Path.Combine(winLib, "System.IO.Ports.dll"), "host-rid");
+        File.WriteAllText(Path.Combine(winLib, "Private.Native.dll"), "private-rid");
+
+        PluginStaging.Stage(publish, project, "sdcard", dest, new SilentLog(), host);
+
+        Assert.Equal("SenderNG.Modules.SdCard.dll", PluginStaging.OwnAssemblyFile(publish, host));
+        var folder = Path.Combine(dest, "sdcard");
+        Assert.True(File.Exists(Path.Combine(folder, "Private.Dependency.dll")));
+        Assert.True(File.Exists(Path.Combine(folder, "Private.Native.dll")));
+        Assert.False(File.Exists(Path.Combine(folder, "System.Reactive.dll")));
+        Assert.False(File.Exists(Path.Combine(folder, "System.IO.Ports.dll")));
+        Assert.False(File.Exists(Path.Combine(folder, "MicroCom.Runtime.dll")));
+        Assert.False(File.Exists(Path.Combine(folder, "Microsoft.Extensions.DependencyInjection.Abstractions.dll")));
     }
 }
-

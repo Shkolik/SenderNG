@@ -39,7 +39,7 @@ namespace ReleaseManager;
 
 public static class PluginStaging
 {
-    public static string OwnAssemblyFile(string publishDir)
+    public static string OwnAssemblyFile(string publishDir, IReadOnlySet<string>? hostAssemblies = null)
     {
         if (!Directory.Exists(publishDir))
             throw new StagingException($"Publish directory does not exist: {publishDir}");
@@ -47,7 +47,7 @@ public static class PluginStaging
         var candidates = Directory.EnumerateFiles(publishDir, "*.dll")
             .Select(Path.GetFileName)
             .OfType<string>()
-            .Where(fileName => !Curation.IsHostOwned(fileName))
+            .Where(fileName => !Curation.IsHostOwned(fileName, hostAssemblies))
             .ToArray();
 
         if (candidates.Length == 1)
@@ -64,9 +64,10 @@ public static class PluginStaging
             $"Cannot resolve the plugin's own assembly in {publishDir}: found {candidates.Length} candidate DLL(s).");
     }
 
-    public static void Stage(string publishDir, string projectDir, string pluginId, string destDir, ILog log)
+    public static void Stage(string publishDir, string projectDir, string pluginId, string destDir, ILog log,
+        IReadOnlySet<string>? hostAssemblies = null)
     {
-        var assembly = OwnAssemblyFile(publishDir);
+        var assembly = OwnAssemblyFile(publishDir, hostAssemblies);
         File.Copy(Path.Combine(publishDir, assembly), Path.Combine(destDir, assembly), overwrite: true);
         log.Detail($"plugin {pluginId}: assembly {assembly}");
 
@@ -76,7 +77,7 @@ public static class PluginStaging
         foreach (var file in Directory.EnumerateFiles(publishDir))
         {
             var fileName = Path.GetFileName(file);
-            if (fileName == assembly || Curation.IsHostOwned(fileName))
+            if (fileName == assembly || Curation.IsHostOwned(fileName, hostAssemblies))
                 continue;
             if (fileName.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase) ||
                 fileName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ||
@@ -95,6 +96,8 @@ public static class PluginStaging
                 var isNativeOrRidLib = segments.Any(s => string.Equals(s, "native", StringComparison.OrdinalIgnoreCase) ||
                                                           string.Equals(s, "lib", StringComparison.OrdinalIgnoreCase));
                 if (!isNativeOrRidLib)
+                    continue;
+                if (Curation.IsHostOwned(Path.GetFileName(runtimeFile), hostAssemblies))
                     continue;
                 File.Copy(runtimeFile, Path.Combine(ownDir, Path.GetFileName(runtimeFile)), overwrite: true);
             }

@@ -188,9 +188,15 @@ OutputDir/
     └── hpgl/Locale/…
 ```
 
-**A plugin ships exactly two things: its own `.dll` and its `Locale/` files.**
-The SDK assemblies are part of the app distribution, already present in
-`Modules/` — plugins reference them, never bundle them. There are two:
+**A plugin ships its own `.dll`, its `Locale/` files, and only those dependencies
+the core bundle does not already ship.** Everything the app ships — the SDK
+assemblies, Silk.NET, Avalonia, `System.Reactive`, `System.IO.Ports`,
+`MicroCom.Runtime`, `Microsoft.Extensions.DependencyInjection.*` … — is part of
+the app distribution and is reused from the core bundle; the release staging
+computes the host's assembly set from the staged core and strips those copies
+out of the plugin's publish closure, which is why the app's Debug/Release build
+leaves only `Locale/` under `Modules/<id>/`. The SDK assemblies are the two
+plugins reference by contract, never bundle:
 
 - **`SenderNG.Modules.Common`** — the generic, UI-free plugin SDK (settings
   helpers such as `ModuleSettingsJson`). Any plugin can reference it.

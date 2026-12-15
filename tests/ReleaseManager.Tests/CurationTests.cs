@@ -88,6 +88,28 @@ public class CurationTests
     }
 
     [Fact]
+    public void HostAssemblies_lists_every_dll_the_core_bundle_ships()
+    {
+        var bundle = TempDir.New();
+        Directory.CreateDirectory(Path.Combine(bundle, "Modules"));
+        File.WriteAllText(Path.Combine(bundle, "SenderNG.dll"), "app");
+        File.WriteAllText(Path.Combine(bundle, "System.Reactive.dll"), "reactive");
+        File.WriteAllText(Path.Combine(bundle, "System.IO.Ports.dll"), "ports");
+        File.WriteAllText(Path.Combine(bundle, "Modules", "SenderNG.Modules.Common.dll"), "sdk");
+        File.WriteAllText(Path.Combine(bundle, "SenderNG.exe"), "exe");
+
+        var host = Curation.HostAssemblies(bundle);
+
+        Assert.Contains("System.Reactive.dll", host);
+        Assert.Contains("System.IO.Ports.dll", host);
+        Assert.Contains("SenderNG.Modules.Common.dll", host);
+        Assert.DoesNotContain("SenderNG.exe", host);
+        // Assemblies the core bundle does not ship are not host-owned.
+        Assert.True(Curation.IsHostOwned("System.Reactive.dll", host));
+        Assert.False(Curation.IsHostOwned("Microsoft.Extensions.DependencyModel.dll", host));
+    }
+
+    [Fact]
     public void CopyBundle_preserves_structure_and_skips_excluded()
     {
         var publish = TempDir.New();

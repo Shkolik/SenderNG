@@ -103,6 +103,10 @@ public sealed class ReleaseEngine
             Curation.StripModulesToSdk(Path.Combine(bundleDir, "Modules"));
             if (platform is ReleasePlatform.Linux or ReleasePlatform.LinuxArm64)
                 StageLinuxDesktopEntry(bundleDir);
+            // Plugins reuse whatever the core bundle already ships: the publish
+            // output of a plugin project carries its whole transitive closure, but
+            // only assemblies the host does not provide may be re-bundled.
+            var hostAssemblies = Curation.HostAssemblies(bundleDir);
 
             var stagedPlugins = new List<string>();
             if (plugins.Count > 0)
@@ -117,7 +121,7 @@ public sealed class ReleaseEngine
                     var projectDir = Path.GetDirectoryName(Path.Combine(_repoRoot, plugin.Project.Replace('/', Path.DirectorySeparatorChar)))!;
                     var dest = Path.Combine(pluginsRoot, plugin.Id);
                     Directory.CreateDirectory(dest);
-                    PluginStaging.Stage(publish, projectDir, plugin.Id, dest, _log);
+                    PluginStaging.Stage(publish, projectDir, plugin.Id, dest, _log, hostAssemblies);
                     WritePluginReadme(dest, plugin.Id);
                     stagedPlugins.Add(plugin.Id);
                 }

@@ -61,8 +61,29 @@ public static class Curation
         return false;
     }
 
-    public static bool IsHostOwned(string fileName)
+    /// <summary>
+    /// Every assembly the core bundle already ships (the app root and Modules/).
+    /// A plugin's publish output carries its whole transitive NuGet closure, so it
+    /// includes copies of assemblies the host already provides (System.Reactive,
+    /// System.IO.Ports, MicroCom.Runtime, Microsoft.Extensions.DependencyInjection.*,
+    /// ...). Those copies must never be re-bundled: the host's copy is the one that
+    /// loads, exactly as in the app's own Debug/Release build where a plugin's
+    /// Modules/&lt;id&gt;/ folder holds only its Locale catalogs.
+    /// </summary>
+    public static IReadOnlySet<string> HostAssemblies(string bundleDir)
     {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!Directory.Exists(bundleDir))
+            return names;
+        foreach (var file in Directory.EnumerateFiles(bundleDir, "*.dll", SearchOption.AllDirectories))
+            names.Add(Path.GetFileName(file));
+        return names;
+    }
+
+    public static bool IsHostOwned(string fileName, IReadOnlySet<string>? hostAssemblies = null)
+    {
+        if (hostAssemblies is not null && hostAssemblies.Contains(fileName))
+            return true;
         if (IsSdkAssembly(fileName) ||
             fileName == "SenderNG.Core.dll" ||
             fileName == "CNC.Core.dll")

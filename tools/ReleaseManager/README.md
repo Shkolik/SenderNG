@@ -161,7 +161,15 @@ else it owns goes under `<plugin-id>/` (locale + plugin-private dependencies).
 Host-owned assemblies (`SenderNG.Core.dll`, `CNC.Core.dll`, the SDK assemblies
 `SenderNG.Modules.Common.dll` / `SenderNG.Modules.Common.Render.dll`, the
 Silk.NET `Core`/`Maths`/`OpenGL` DLLs and `Avalonia*.dll`) are never re-bundled,
-so they only ever ship in the core `Modules/`.
+so they only ever ship in the core `Modules/`. The same goes for every assembly
+the staged core bundle already ships (the app root and `Modules/`): a plugin's
+publish output carries its whole transitive closure (`System.Reactive.dll`,
+`System.IO.Ports.dll`, `MicroCom.Runtime.dll`,
+`Microsoft.Extensions.DependencyInjection.*.dll`, …), and those copies are
+filtered out against the core bundle's assembly set. A plugin zip therefore
+carries only its own DLL, its `Locale/` and dependencies the core does not
+provide — the same layout the app's own build produces under
+`Modules/<id>/` (Locale only).
 
 ## Runbook — Windows (win64 bundle)
 

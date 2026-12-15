@@ -254,7 +254,11 @@ DLLs. Extract it anywhere and run; no .NET install needed.
 module's own assembly (`SenderNG.Modules.<X>.dll`) plus an `<id>/` support
 folder (its locale catalog). The render SDK and Silk.NET DLLs ship flat in the
 core bundle's `Modules/` (Model A), so `plotter-gl` no longer bundles its own
-private Silk.NET copy. The app discovers modules by scanning `Modules/*.dll` at
+private Silk.NET copy. Assemblies the core bundle already ships — the SDK, Silk.NET,
+Avalonia, `System.Reactive`, `System.IO.Ports`, `MicroCom.Runtime`,
+`Microsoft.Extensions.DependencyInjection.*` and friends — are always reused from the
+core bundle; a plugin zip only adds the module's own DLL, its `<id>/` locale folder
+and dependencies the core does not provide. The app discovers modules by scanning `Modules/*.dll` at
 startup, so installing a module is a straight copy of the zip's contents into
 the extracted bundle's `Modules/` folder: the DLL lands flat next to the SDK,
 `<id>/` becomes `Modules/<id>/`. Skip the ones you don't want — the core bundle

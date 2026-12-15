@@ -106,6 +106,32 @@ public class ReleaseEngineTests
         Assert.Contains("heightmap-viewer", report.PluginIds);
     }
 
+    [Fact]
+    public async Task Full_release_reuses_assemblies_the_core_bundle_already_ships()
+    {
+        var (repo, output, cli) = Setup();
+        cli.AppPublishDir = CompleteAppPublish();
+        var pluginPublish = TempDir.New();
+        File.WriteAllText(Path.Combine(pluginPublish, "SenderNG.Modules.Excellon.dll"), "mod");
+        File.WriteAllText(Path.Combine(pluginPublish, "SenderNG.Modules.Excellon.deps.json"), "{}");
+        File.WriteAllText(Path.Combine(pluginPublish, "System.Reactive.dll"), "host");
+        File.WriteAllText(Path.Combine(pluginPublish, "Private.Dependency.dll"), "private");
+        cli.PluginPublishDirs["SenderNG.Modules.Excellon"] = pluginPublish;
+
+        var engine = new ReleaseEngine(repo, cli, new SilentLog());
+        await engine.ReleaseAsync(new ReleaseOptions
+        {
+            OutputDir = output,
+            Stable = true,
+            Selection = PluginSelection.All,
+        });
+
+        var platformRoot = Path.Combine(output, PlatformInfo.FolderName(PlatformInfo.Current));
+        var folder = Path.Combine(platformRoot, "plugins", "excellon", "excellon");
+        Assert.True(File.Exists(Path.Combine(folder, "Private.Dependency.dll")));
+        Assert.False(File.Exists(Path.Combine(folder, "System.Reactive.dll")));
+    }
+
     [Theory]
     [InlineData(false, "SenderNG-0.1.0-20261012-win64.zip", "SenderNG-plugin-excellon-0.1.0-20261012-win64.zip")]
     [InlineData(true, "SenderNG-0.1.0-win64.zip", "SenderNG-plugin-excellon-0.1.0-win64.zip")]
@@ -380,6 +406,7 @@ public class ReleaseEngineTests
         File.WriteAllText(Path.Combine(publish, "SenderNG.deps.json"), "{}");
         File.WriteAllText(Path.Combine(publish, "SenderNG.runtimeconfig.json"), "{}");
         File.WriteAllText(Path.Combine(publish, "SenderNG.Core.dll"), "core");
+        File.WriteAllText(Path.Combine(publish, "System.Reactive.dll"), "host");
         File.WriteAllText(Path.Combine(publish, "Modules", "SenderNG.Modules.Common.dll"), "sdk");
         File.WriteAllText(Path.Combine(publish, "Modules", "SenderNG.Modules.Common.Render.dll"), "render");
         File.WriteAllText(Path.Combine(publish, "Modules", "Silk.NET.Core.dll"), "silk");
