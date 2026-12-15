@@ -172,10 +172,12 @@ public class LocaleParityTests
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            var git = Path.Combine(dir.FullName, ".git");
-            if ((Directory.Exists(git) || File.Exists(git)) && Directory.Exists(Path.Combine(dir.FullName, "src")))
+            // The solution file, not .git: the WSL release mirror is copied without
+            // the git directory, and the catalogs must still be found there.
+            if (File.Exists(Path.Combine(dir.FullName, "SenderNG.sln")) &&
+                Directory.Exists(Path.Combine(dir.FullName, "src")))
                 return dir.FullName;
         }
-        throw new FileNotFoundException("Could not locate the checkout root (no .git + src above the test binary).");
+        throw new FileNotFoundException("Could not locate the checkout root (no SenderNG.sln + src above the test binary).");
     }
 }
