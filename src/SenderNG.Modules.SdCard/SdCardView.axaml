@@ -85,16 +85,20 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
         <StackPanel Spacing="6" Margin="6">
 
-            <!-- Current directory + refresh glyph -->
-            <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
+            <!-- Current directory + free space, with the refresh glyph spanning both lines.
+                 With no path ($650 bit 2 off) the path row collapses and the glyph sits on
+                 the free-space line instead of leaving an empty corner. -->
+            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" Margin="0,2,0,0">
                 <TextBlock Text="{Binding PathText}" Classes="line" VerticalAlignment="Center"
                            IsVisible="{Binding HasPath}"
                            TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding PathText}" />
-                <Button Grid.Column="1" Content="↻" Classes="icon" Margin="6,0,0,0"
+                <TextBlock Grid.Row="1" Text="{Binding FreeSpaceText}" Classes="caption"
+                           IsVisible="{Binding HasFreeSpace}" VerticalAlignment="Center"
+                           Margin="0,2,0,0" />
+                <Button Grid.Column="1" Grid.RowSpan="2" Content="↻" Classes="icon" Margin="6,0,0,0"
+                        VerticalAlignment="Center"
                         Command="{Binding RefreshCommand}" ToolTip.Tip="{Binding RefreshLabel}" />
             </Grid>
-
-            <TextBlock Text="{Binding FreeSpaceText}" Classes="caption" IsVisible="{Binding HasFreeSpace}" />
 
             <CheckBox Content="{Binding ShowAllLabel}" IsChecked="{Binding ShowAllFiles}" FontSize="11" />
 
@@ -103,7 +107,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                     Background="{DynamicResource Sender.Bg.Chrome}"
                     BorderBrush="{DynamicResource Sender.Border}" BorderThickness="1" Padding="6">
                 <StackPanel Spacing="4">
-                    <TextBox Text="{Binding NewFolderName, Mode=TwoWay}" FontSize="11"
+                    <TextBox x:Name="NewFolderEntry" Text="{Binding NewFolderName, Mode=TwoWay}" FontSize="11"
+                             KeyDown="OnNewFolderKeyDown"
                              PlaceholderText="{Binding NewFolderPrompt}" />
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <Button Content="{Binding CreateFolderLabel}" Command="{Binding ConfirmNewFolderCommand}" Classes="act" />

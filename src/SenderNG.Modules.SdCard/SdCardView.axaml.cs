@@ -36,6 +36,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Threading;
 using SenderNG.Modules.SdCard.Core;
 using SenderNG.Modules.SdCard.ViewModels;
 
@@ -43,6 +44,8 @@ namespace SenderNG.Modules.SdCard;
 
 public partial class SdCardView : UserControl
 {
+    private SdCardViewModel? _vm;
+
     public SdCardView()
     {
         InitializeComponent();
@@ -51,17 +54,61 @@ public partial class SdCardView : UserControl
         // the UI is built) and refresh the browser so a card changed elsewhere shows.
         AttachedToVisualTree += (_, _) => OnOpened();
         DataContextChanged += (_, _) => OnOpened();
+        DetachedFromVisualTree += (_, _) => Detach();
     }
 
     private void OnOpened()
     {
         if (DataContext is not SdCardViewModel vm)
             return;
+        Attach(vm);
         vm.RefreshLocalization();
         // Quiet: opening the drawer should not flash the busy panel for a listing
         // that usually takes well under a second.
         if (vm.RefreshCommand.CanExecute(null))
             _ = vm.RefreshAsync(quiet: true);
+    }
+
+    private void Attach(SdCardViewModel vm)
+    {
+        if (ReferenceEquals(_vm, vm))
+            return;
+        if (_vm is not null)
+            _vm.PropertyChanged -= OnVmPropertyChanged;
+        _vm = vm;
+        vm.PropertyChanged += OnVmPropertyChanged;
+    }
+
+    private void Detach()
+    {
+        if (_vm is null)
+            return;
+        _vm.PropertyChanged -= OnVmPropertyChanged;
+        _vm = null;
+    }
+
+    /// <summary>The inline entry takes focus as it opens, so the operator can just type.</summary>
+    private void OnVmPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SdCardViewModel.IsNewFolderVisible) && _vm is { IsNewFolderVisible: true })
+            Dispatcher.UIThread.Post(() => NewFolderEntry.Focus(), DispatcherPriority.Input);
+    }
+
+    /// <summary>Enter creates the folder (the inline entry's default action), Escape cancels.</summary>
+    private void OnNewFolderKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (DataContext is not SdCardViewModel vm)
+            return;
+        if (e.Key == Key.Enter && vm.ConfirmNewFolderCommand.CanExecute(null))
+        {
+            vm.ConfirmNewFolderCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && vm.CancelNewFolderCommand.CanExecute(null))
+        {
+            vm.CancelNewFolderCommand.Execute(null);
+            e.Handled = true;
+        }
     }
 
     /// <summary>A double-click opens a folder (or "..") and, for a file, downloads it
