@@ -148,6 +148,7 @@ public class GrblSettingsParserTests
     }
 }
 
+[Collection("LocalizationState")] // reads TestLocalization.Locale, which other tests switch
 public class LocalizationServiceTests
 {
     private static Stream Json(string json) =>
