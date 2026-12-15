@@ -266,6 +266,10 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
     /// the module only reads it and hides the folder actions while it is off.</summary>
     public bool IsHierarchicalListing => _hierarchicalListing;
 
+    /// <summary>The path line is only meaningful with hierarchical listing: the flat
+    /// recursive listing has no current folder to show (the old "/" was misleading).</summary>
+    public bool HasPath => _hierarchicalListing;
+
     // ---- delete confirmation --------------------------------------------
 
     public bool IsDeleteConfirmVisible => _pendingDelete is not null;
@@ -382,6 +386,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
             {
                 _hierarchicalListing = hierarchical;
                 OnPropertyChanged(nameof(IsHierarchicalListing));
+                OnPropertyChanged(nameof(HasPath));
             }
             _freeSpaceAmount = info?.FreeText;
             OnPropertyChanged(nameof(FreeSpaceText));

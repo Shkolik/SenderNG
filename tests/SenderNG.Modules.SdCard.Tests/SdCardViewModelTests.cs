@@ -592,6 +592,7 @@ public class SdCardViewModelTests : IDisposable
         await vm.RefreshAsync();
 
         Assert.False(vm.IsHierarchicalListing);
+        Assert.False(vm.HasPath);
         Assert.Contains("Folders are hidden", vm.StateText);
         Assert.False(vm.NewFolderCommand.CanExecute(null));
     }
@@ -611,6 +612,7 @@ public class SdCardViewModelTests : IDisposable
         await vm.RefreshAsync();
 
         Assert.True(vm.IsHierarchicalListing);
+        Assert.True(vm.HasPath);
         Assert.True(vm.NewFolderCommand.CanExecute(null));
         Assert.Empty(vm.StateText);
         // The controller owns $650: the module reads it and never writes it.

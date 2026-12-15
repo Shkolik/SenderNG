@@ -88,6 +88,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
             <!-- Current directory + refresh glyph -->
             <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
                 <TextBlock Text="{Binding PathText}" Classes="line" VerticalAlignment="Center"
+                           IsVisible="{Binding HasPath}"
                            TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding PathText}" />
                 <Button Grid.Column="1" Content="↻" Classes="icon" Margin="6,0,0,0"
                         Command="{Binding RefreshCommand}" ToolTip.Tip="{Binding RefreshLabel}" />
