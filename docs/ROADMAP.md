@@ -53,7 +53,7 @@ out of scope, and the card is fixed storage (no card-detect on this driver).
 **Hardened after review (2026-12-14):** CAN is sent only while the receiver is inside a YModem
 transfer, bulk dumps are size-bracketed and drain with a sliding deadline, single-line sends no
 longer stall behind a cancelled exchange, the byte channel is fail-closed and session-tagged,
-folder commands are build-gated and driven by a `$650` checkbox, unusable names cannot be
+folder commands are build-gated and gated on `$650` bit 2 (read only; New folder is hidden when off), unusable names cannot be
 deleted, binary files are not offered for download/run, downloads/uploads clean up their
 zero-length stubs, and the seven-test bench suite passes again over Telnet and WebSocket.
 The observer gate now also disables Jog, Goto, DRO zero, Offsets, Work Parameters, Macros,

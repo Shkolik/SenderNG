@@ -95,10 +95,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
             <TextBlock Text="{Binding FreeSpaceText}" Classes="caption" IsVisible="{Binding HasFreeSpace}" />
 
-            <StackPanel Orientation="Horizontal" Spacing="12">
-                <CheckBox Content="{Binding ShowAllLabel}" IsChecked="{Binding ShowAllFiles}" FontSize="11" />
-                <CheckBox Content="{Binding FoldersLabel}" IsChecked="{Binding FoldersVisible}" FontSize="11" />
-            </StackPanel>
+            <CheckBox Content="{Binding ShowAllLabel}" IsChecked="{Binding ShowAllFiles}" FontSize="11" />
 
             <!-- Inline new-folder entry ($FMD=) -->
             <Border IsVisible="{Binding IsNewFolderVisible}"
@@ -177,7 +174,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
             <!-- Actions: the sender owns the cycle, so a file is only ever loaded into the Program tab -->
             <WrapPanel Orientation="Horizontal" Margin="0,2,0,0">
                 <Button Content="{Binding NewFolderLabel}" Command="{Binding NewFolderCommand}" Classes="act"
-                        Margin="0,0,5,4" />
+                        IsVisible="{Binding IsHierarchicalListing}" Margin="0,0,5,4" />
                 <Button Content="{Binding UploadLabel}" Command="{Binding UploadCommand}" Classes="act" Margin="0,0,5,4" />
                 <Button Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}" Classes="act" Margin="0,0,5,4" />
                 <Button Content="{Binding DownloadToRunLabel}" Command="{Binding DownloadToRunCommand}" Classes="act" Margin="0,0,5,4" />

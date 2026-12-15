@@ -591,30 +591,30 @@ public class SdCardViewModelTests : IDisposable
 
         await vm.RefreshAsync();
 
-        Assert.False(vm.FoldersVisible);
+        Assert.False(vm.IsHierarchicalListing);
         Assert.Contains("Folders are hidden", vm.StateText);
         Assert.False(vm.NewFolderCommand.CanExecute(null));
     }
 
     [Fact]
-    public async Task Ticking_folders_sets_the_hierarchical_listing_bit()
+    public async Task Hierarchical_listing_enables_the_new_folder_command_without_writing_650()
     {
         var (grbl, _, _, _, vm) = Make();
         grbl.Responder = command => command switch
         {
             "$FI" => new GrblExchangeResult(["[FS:FatFs@/ size 3.72 GB, free 2.10 GB]"], "ok"),
-            "$650" => new GrblExchangeResult([grbl.Sent.Contains("$650=4") ? "$650=4" : "$650=0"], "ok"),
+            "$650" => new GrblExchangeResult(["$650=4"], "ok"),
             "$PWD" => new GrblExchangeResult(["[CWD:/]"], "ok"),
-            "$F" or "$F+" => new GrblExchangeResult(["[FILE:/job.nc|SIZE:1]"], "ok"),
+            "$F" or "$F+" => new GrblExchangeResult(["[FILE:/job.nc|SIZE:1]", "[FILE:/sub|SIZE:-1]"], "ok"),
             _ => null,
         };
         await vm.RefreshAsync();
 
-        vm.FoldersVisible = true;
-
-        await WaitUntil(() => grbl.Sent.Contains("$650=4"));
-        await WaitUntil(() => vm.FoldersVisible);
+        Assert.True(vm.IsHierarchicalListing);
+        Assert.True(vm.NewFolderCommand.CanExecute(null));
         Assert.Empty(vm.StateText);
+        // The controller owns $650: the module reads it and never writes it.
+        Assert.DoesNotContain(grbl.Sent, command => command.StartsWith("$650=", StringComparison.Ordinal));
     }
 
     [Fact]

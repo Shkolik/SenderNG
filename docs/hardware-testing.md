@@ -64,8 +64,9 @@ Round 2 (same board/card, `SENDERNG_HW_TCP` pointing at the bench endpoint):
   `$F` listed `[FILE:..|SIZE:-1]` plus the file, the root listed the folder as `[FILE:/dir|SIZE:-1]`,
   and `$FRD` removed it. Directories are `[FILE:` rows with `SIZE:-1`, so `IsDirectory` is right.
   With bit 2 off (the firmware default) the listing is flat and emits no folder rows at all — the
-  module's **Folders** checkbox writes the bit (the bench test reads the original `$650` and
-  restores that exact value, never assuming 0).
+  module reads `$650` and gates the **New folder** button on bit 2 (no in-app toggle; it never
+  writes the setting). The bench test enables the bit itself, reads the original `$650` first and
+  restores that exact value (never assuming 0).
 - **Multi-MB transfer** - 3 MB uploaded in ~10.3 s and dumped in ~14.1 s, content exact. Cancel
   returns in ~2 s; the controller keeps streaming the rest, so the client holds the waiter as
   *abandoned* (tail discarded, console quiet, next command waits for the drain ~12 s) instead of

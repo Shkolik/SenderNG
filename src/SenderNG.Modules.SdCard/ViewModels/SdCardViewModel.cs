@@ -195,7 +195,6 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(CancelLabel));
         OnPropertyChanged(nameof(CancelOperationLabel));
         OnPropertyChanged(nameof(ShowAllLabel));
-        OnPropertyChanged(nameof(FoldersLabel));
         OnPropertyChanged(nameof(UploadPromptText));
         OnPropertyChanged(nameof(DeletePromptText));
         OnPropertyChanged(nameof(FreeSpaceText));
@@ -262,21 +261,10 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
-    /// <summary>Folder rows and folder commands need hierarchical listing
-    /// (<c>$650</c> bit 2); with it off the firmware's flat listing emits no
-    /// directories at all. The checkbox writes that bit so the two views agree.</summary>
-    public bool FoldersVisible
-    {
-        get => _hierarchicalListing;
-        set
-        {
-            if (_hierarchicalListing == value)
-                return;
-            _ = SetFoldersVisibleAsync(value);
-        }
-    }
-
-    public string FoldersLabel => LocText.Resolve("module.sdcard.folders", "Folders");
+    /// <summary>Hierarchical listing (<c>$650</c> bit 2) is what makes the controller
+    /// emit folder rows; with it off there are none. The controller owns the setting —
+    /// the module only reads it and hides the folder actions while it is off.</summary>
+    public bool IsHierarchicalListing => _hierarchicalListing;
 
     // ---- delete confirmation --------------------------------------------
 
@@ -372,25 +360,6 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
             RefreshCoreAsync, quiet);
     }
 
-    /// <summary>Writes <c>$650</c> bit 2 (hierarchical listing) and re-reads the listing.</summary>
-    private async Task SetFoldersVisibleAsync(bool enabled)
-    {
-        if (!CanRefresh())
-        {
-            OnPropertyChanged(nameof(FoldersVisible));
-            return;
-        }
-
-        await RunAsync(() => LocText.Resolve("module.sdcard.reading", "Reading storage…"), async ct =>
-        {
-            var current = await _client.ReadFileSystemOptionsAsync(ct).ConfigureAwait(false) ?? 0;
-            var updated = enabled ? (current | 4) : (current & ~4);
-            if (updated != current)
-                await _client.WriteFileSystemOptionsAsync(updated, ct).ConfigureAwait(false);
-            await RefreshCoreAsync(ct).ConfigureAwait(false);
-        }, quiet: true);
-    }
-
     private async Task RefreshCoreAsync(CancellationToken ct)
     {
         var info = await _client.ReadMountInfoAsync(ct).ConfigureAwait(false);
@@ -412,7 +381,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
             if (_hierarchicalListing != hierarchical)
             {
                 _hierarchicalListing = hierarchical;
-                OnPropertyChanged(nameof(FoldersVisible));
+                OnPropertyChanged(nameof(IsHierarchicalListing));
             }
             _freeSpaceAmount = info?.FreeText;
             OnPropertyChanged(nameof(FreeSpaceText));
@@ -431,7 +400,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
                 ? LocText.Resolve("module.sdcard.empty", "No files on the controller's storage.")
                 : !_hierarchicalListing
                     ? LocText.Resolve("module.sdcard.foldersHidden",
-                        "Folders are hidden — tick Folders to enable hierarchical listing ($650 bit 2).")
+                        "Folders are hidden — enable hierarchical listing ($650 bit 2) in the controller settings to browse folders.")
                     : string.Empty;
             RaiseCommandStates();
         });
@@ -836,7 +805,7 @@ public sealed class SdCardViewModel : INotifyPropertyChanged, IDisposable
     private bool CanDelete() =>
         !_operationInFlight && _client.IsMachineReady &&
         _selectedFile is { IsParent: false, IsUnusable: false } file &&
-        (!file.IsDirectory || _client.CanManageFolders);
+        (!file.IsDirectory || (_hierarchicalListing && _client.CanManageFolders));
 
     private bool CanConfirmDelete() => CanDelete() && _pendingDelete is not null;
 
