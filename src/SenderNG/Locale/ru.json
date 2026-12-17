@@ -343,6 +343,8 @@
     "module.console.copyAll": "Копировать всё",
     "module.console.filterRealtime": "Скрыть ответы реального времени",
     "module.console.showAllRealtime": "Показывать все ответы реального времени",
+    "module.console.reportPollInterval": "Интервал опроса статуса",
+    "module.console.idleReportInterval": "Интервал опроса при простое",
     "module.offsets-table.offset": "Смещение",
     "module.offsets-table.tool": "Инструмент",
     "module.offsets-table.radius": "Радиус",

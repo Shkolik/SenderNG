@@ -253,6 +253,8 @@
     "module.console.copyAll": "Alles kopieren",
     "module.console.filterRealtime": "Echtzeit-Antworten filtern",
     "module.console.showAllRealtime": "Alle Echtzeit-Antworten anzeigen",
+    "module.console.reportPollInterval": "Abfrageintervall",
+    "module.console.idleReportInterval": "Abfrageintervall im Leerlauf",
     "module.offsets-table.offset": "Versatz",
     "module.offsets-table.tool": "Werkzeug",
     "module.offsets-table.radius": "Radius",

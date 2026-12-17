@@ -205,6 +205,10 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
             _localization.Changed += OnLocaleChanged;
         _isDemo = ResolveInner(grbl) is DemoGrblService;
         _isConnected = grbl.IsConnected;
+        // Console's status-poll preferences (global.json) apply to the real
+        // transport as soon as the shell is built; re-applied on connect and
+        // when App Settings saves (SettingsService.Changed).
+        ApplyPollIntervals();
 
         // Tolerant resolve: unit tests construct MainViewModel with a minimal provider.
         var droVm = _services.GetService<Modules.Fixed.DroViewModel>();
@@ -2252,6 +2256,7 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     // switches from the App Settings dialog apply live.
     private void OnSettingsChanged()
     {
+        ApplyPollIntervals();
         OnPropertyChanged(nameof(LeftModules));
         OnPropertyChanged(nameof(RightModules));
         OnPropertyChanged(nameof(RightModuleViews));
@@ -2261,6 +2266,29 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         OnPropertyChanged(nameof(CenterTabs));
         OnPropertyChanged(nameof(StatusBarJogStep));
         OnPropertyChanged(nameof(StatusBarBlocks));
+    }
+
+    /// <summary>
+    /// Applies the Console module's status-poll intervals to the active real
+    /// service (serial singleton or current network instance). Called on shell
+    /// build, before a connect opens the port, and live when App Settings or the
+    /// console options save (SettingsService.Changed → OnSettingsChanged).
+    /// </summary>
+    private void ApplyPollIntervals(RealGrblService? service = null)
+    {
+        service ??= ResolveInner(Grbl) as RealGrblService;
+        if (service is null)
+            return;
+        try
+        {
+            var options = SenderNG.Modules.Fixed.ConsoleSettingsStore.Load(_settingsService.Global);
+            service.PollIntervalMs = options.ReportPollIntervalMs;
+            service.IdlePollIntervalMs = options.IdleReportIntervalMs;
+        }
+        catch
+        {
+            // Best-effort: keep whatever intervals the service already has.
+        }
     }
 
     /// <summary>Cycle bar Start/Rewind only make sense once a program is loaded.</summary>
@@ -2785,6 +2813,7 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
             if (baud is not null)
                 real.BaudRate = baud.Value;
             real.SerialResetMode = resetMode;
+            ApplyPollIntervals(real);
         }
         await Grbl.ConnectAsync(port);
         IsDemo = ResolveInner(Grbl) is DemoGrblService;

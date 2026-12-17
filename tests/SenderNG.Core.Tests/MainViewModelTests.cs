@@ -1412,6 +1412,35 @@ public class MainViewModelCycleEnablementTests
         Assert.Equal<(double, double)?>((960.0, 600.0), dialogs.LastPreferredSize);
         Assert.Equal<(double, double)?>((800.0, 480.0), dialogs.LastMinSize);
     }
+
+    [Fact]
+    public void Console_poll_intervals_apply_to_the_real_service_and_follow_settings_changes()
+    {
+        var settings = MakeSettings();
+        var global = settings.Global;
+        var options = ConsoleSettingsStore.Load(global);
+        options.ReportPollIntervalMs = 120;
+        options.IdleReportIntervalMs = 450;
+        ConsoleSettingsStore.Save(global, options);
+        settings.SaveGlobal(global);
+
+        using var real = new RealGrblService(new FakeGrblTransport());
+        using var vm = new MainViewModel(real, settings, MakeProvider(settings));
+
+        Assert.Equal(120, real.PollIntervalMs);
+        Assert.Equal(450, real.IdlePollIntervalMs);
+
+        // App Settings (or the console) saves the global Console section: the
+        // active transport picks the new intervals up live.
+        var changed = ConsoleSettingsStore.Load(global);
+        changed.ReportPollIntervalMs = 80;
+        changed.IdleReportIntervalMs = 300;
+        ConsoleSettingsStore.Save(global, changed);
+        settings.SaveGlobal(global);
+
+        Assert.Equal(80, real.PollIntervalMs);
+        Assert.Equal(300, real.IdlePollIntervalMs);
+    }
 }
 
 public class MainViewModelStatusButtonsTests

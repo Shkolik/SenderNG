@@ -43,11 +43,15 @@ namespace SenderNG.Modules.Fixed;
 
 public class ConsoleModule : IModule, IModuleSettingsProvider
 {
-    // Console display options (verbose/filter toggles) are app-level — the same
-    // console works the same on every machine — so its section persists in
-    // global.json, not in a profile (ConsoleSettingsStore.Load/Save take
-    // GlobalSettings). The toggles live on the console toolbar, so no fields
-    // are exposed here; the provider exists to declare the scope.
+    private ConsoleViewModel? _console;
+
+    // Console display options (verbose/filter toggles) and the status-poll
+    // intervals are app-level — the same console and poll rate apply to every
+    // machine — so the section persists in global.json, not in a profile
+    // (ConsoleSettingsStore.Load/Save take GlobalSettings). The App Settings
+    // Console leaf exposes the same options as the toolbar toggles plus the two
+    // poll intervals; all fields bind the singleton ConsoleViewModel so both
+    // surfaces stay in step and save through its options store.
     public SettingsScope Scope => SettingsScope.Global;
 
     public string Id => "console";
@@ -62,6 +66,46 @@ public class ConsoleModule : IModule, IModuleSettingsProvider
     public void RegisterServices(IServiceCollection services) =>
         services.AddSingleton<ConsoleViewModel>();
 
+    public void AttachServices(IServiceProvider services) =>
+        _console = services.GetService<ConsoleViewModel>();
+
+    public IEnumerable<ModuleSettingBool> GetBoolSettingFields()
+    {
+        if (_console is not { } vm)
+            return [];
+        return
+        [
+            new ModuleSettingBool("Verbose", () => vm.Verbose, v => vm.Verbose = v,
+                key: "module.console.verbose"),
+            new ModuleSettingBool("Auto-scroll", () => vm.AutoScroll, v => vm.AutoScroll = v,
+                key: "module.console.autoScroll"),
+            new ModuleSettingBool("Filter out realtime responses", () => vm.FilterRealtime, v => vm.FilterRealtime = v,
+                key: "module.console.filterRealtime"),
+            new ModuleSettingBool("Show all realtime responses", () => vm.ShowAllRealtime, v => vm.ShowAllRealtime = v,
+                key: "module.console.showAllRealtime"),
+        ];
+    }
+
+    public IEnumerable<ModuleSettingField> GetSettingFields()
+    {
+        if (_console is not { } vm)
+            return [];
+        return
+        [
+            new ModuleSettingField(
+                "Report poll interval",
+                () => vm.ReportPollIntervalMs,
+                v => vm.ReportPollIntervalMs = (int)Math.Round(v),
+                key: "module.console.reportPollInterval",
+                unit: "ms"),
+            new ModuleSettingField(
+                "Idle report interval",
+                () => vm.IdleReportIntervalMs,
+                v => vm.IdleReportIntervalMs = (int)Math.Round(v),
+                key: "module.console.idleReportInterval",
+                unit: "ms"),
+        ];
+    }
 
     public object CreateViewModel(IServiceProvider serviceProvider) =>
         serviceProvider.GetRequiredService<ConsoleViewModel>();

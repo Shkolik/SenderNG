@@ -60,6 +60,12 @@ public sealed class ConsoleOptions
     public bool FilterRealtime { get; set; }
     public bool ShowAllRealtime { get; set; }
     public bool FilterOk { get; set; }
+
+    /// <summary>Active status-poll interval in ms ('?' timer, min 50).</summary>
+    public int ReportPollIntervalMs { get; set; } = 200;
+
+    /// <summary>Status-poll interval in ms while settled Idle (min 50).</summary>
+    public int IdleReportIntervalMs { get; set; } = 1000;
 }
 
 /// <summary>Loads/saves the console options section (defensive against Dictionary and JsonElement shapes).</summary>
@@ -77,6 +83,8 @@ public static class ConsoleSettingsStore
             options.FilterRealtime = ReadBool(section, "FilterRealtime") ?? options.FilterRealtime;
             options.ShowAllRealtime = ReadBool(section, "ShowAllRealtime") ?? options.ShowAllRealtime;
             options.FilterOk = ReadBool(section, "FilterOk") ?? options.FilterOk;
+            options.ReportPollIntervalMs = Math.Clamp(ReadInt(section, "ReportPollIntervalMs") ?? options.ReportPollIntervalMs, 50, 60000);
+            options.IdleReportIntervalMs = Math.Clamp(ReadInt(section, "IdleReportIntervalMs") ?? options.IdleReportIntervalMs, 50, 60000);
         }
         return options;
     }
@@ -90,6 +98,8 @@ public static class ConsoleSettingsStore
             ["FilterRealtime"] = options.FilterRealtime,
             ["ShowAllRealtime"] = options.ShowAllRealtime,
             ["FilterOk"] = options.FilterOk,
+            ["ReportPollIntervalMs"] = options.ReportPollIntervalMs,
+            ["IdleReportIntervalMs"] = options.IdleReportIntervalMs,
         };
     }
 
@@ -118,6 +128,21 @@ public static class ConsoleSettingsStore
                 // Freshly deserialized settings.json exposes section values as JsonElement.
                 JsonElement { ValueKind: JsonValueKind.True } => true,
                 JsonElement { ValueKind: JsonValueKind.False } => false,
+                _ => null,
+            }
+            : null;
+
+    private static int? ReadInt(IReadOnlyDictionary<string, object?> section, string key) =>
+        section.TryGetValue(key, out var v)
+            ? v switch
+            {
+                int i => i,
+                long l when l is >= int.MinValue and <= int.MaxValue => (int)l,
+                double d when d is >= int.MinValue and <= int.MaxValue => (int)Math.Round(d),
+                JsonElement { ValueKind: JsonValueKind.Number } el when el.TryGetInt32(out var i) => i,
+                JsonElement { ValueKind: JsonValueKind.String } el
+                    when int.TryParse(el.GetString(), System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture, out var parsed) => parsed,
                 _ => null,
             }
             : null;
@@ -213,6 +238,44 @@ public class ConsoleViewModel : ViewModelBase
     {
         get => _options.FilterOk;
         set { if (_options.FilterOk != value) { _options.FilterOk = value; OnPropertyChanged(); Save(); } }
+    }
+
+    /// <summary>
+    /// How often the status '?' report is polled while the machine is active
+    /// (min 50 ms). Lower values make limit/probe lamps and the DRO feel snappier
+    /// at the cost of more controller traffic and console lines.
+    /// </summary>
+    public int ReportPollIntervalMs
+    {
+        get => _options.ReportPollIntervalMs;
+        set
+        {
+            var v = Math.Clamp(value, 50, 60000);
+            if (_options.ReportPollIntervalMs == v)
+                return;
+            _options.ReportPollIntervalMs = v;
+            OnPropertyChanged();
+            Save();
+        }
+    }
+
+    /// <summary>
+    /// Status '?' poll interval while the controller is settled in Idle (min 50 ms).
+    /// Set it equal to <see cref="ReportPollIntervalMs"/> to keep the fast rate
+    /// while idle; a longer interval keeps the raw console quieter.
+    /// </summary>
+    public int IdleReportIntervalMs
+    {
+        get => _options.IdleReportIntervalMs;
+        set
+        {
+            var v = Math.Clamp(value, 50, 60000);
+            if (_options.IdleReportIntervalMs == v)
+                return;
+            _options.IdleReportIntervalMs = v;
+            OnPropertyChanged();
+            Save();
+        }
     }
 
     /// <summary>

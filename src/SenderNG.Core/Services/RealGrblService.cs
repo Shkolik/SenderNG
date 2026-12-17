@@ -187,7 +187,8 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
     /// changes reach the signal LEDs within one poll period, since grblHAL only
     /// reports input state when polled. Set a larger value for a quieter console
     /// (jog, run, hold, a pending send or a controller that stopped reporting
-    /// always keep the fast rate).
+    /// always keep the fast rate). The app supplies this from the Console
+    /// module's "Idle report interval" setting (default 1000 ms).
     /// </summary>
     public int IdlePollIntervalMs { get; set; }
 

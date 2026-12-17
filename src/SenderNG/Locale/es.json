@@ -253,6 +253,8 @@
     "module.console.copyAll": "Copiar todo",
     "module.console.filterRealtime": "Filtrar las respuestas en tiempo real",
     "module.console.showAllRealtime": "Mostrar todas las respuestas en tiempo real",
+    "module.console.reportPollInterval": "Intervalo de consulta de estado",
+    "module.console.idleReportInterval": "Intervalo de consulta en reposo",
     "module.offsets-table.offset": "Desplazamiento",
     "module.offsets-table.tool": "Herramienta",
     "module.offsets-table.radius": "Radio",

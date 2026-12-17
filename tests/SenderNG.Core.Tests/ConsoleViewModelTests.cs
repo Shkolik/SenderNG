@@ -35,6 +35,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 using System.Reactive.Subjects;
 using CNC.Core.Abstractions;
 using CNC.Core.Services;
+using Microsoft.Extensions.DependencyInjection;
 using SenderNG.Modules.Fixed;
 
 namespace SenderNG.Core.Tests;
@@ -253,9 +254,74 @@ public class ConsoleViewModelTests
     }
 
     [Fact]
+    public void Poll_intervals_default_to_200_and_1000_and_persist()
+    {
+        var settings = MakeSettings();
+        var vm = new ConsoleViewModel(new LineGrbl(), settings);
+
+        Assert.Equal(200, vm.ReportPollIntervalMs);
+        Assert.Equal(1000, vm.IdleReportIntervalMs);
+
+        vm.ReportPollIntervalMs = 120;
+        vm.IdleReportIntervalMs = 600;
+        var reloaded = ConsoleSettingsStore.Load(new SettingsService(settings.SettingsDir).Global);
+        Assert.Equal(120, reloaded.ReportPollIntervalMs);
+        Assert.Equal(600, reloaded.IdleReportIntervalMs);
+
+        // The service clamps the poll timer; the settings surface enforces the
+        // same floor so a persisted typo cannot set a zero-delay poll loop.
+        vm.ReportPollIntervalMs = 5;
+        vm.IdleReportIntervalMs = 5;
+        Assert.Equal(50, vm.ReportPollIntervalMs);
+        Assert.Equal(50, vm.IdleReportIntervalMs);
+    }
+
+    [Fact]
     public void Services_without_raw_line_stream_show_nothing()
     {
         var vm = new ConsoleViewModel(new SilentGrbl(), MakeSettings());
         Assert.Empty(vm.ConsoleLines);
+    }
+
+    [Fact]
+    public void Console_module_exposes_display_options_and_poll_intervals()
+    {
+        // The Console leaf shows the toolbar display options plus the two poll
+        // intervals; fields bind the singleton ConsoleViewModel so both surfaces
+        // stay in step and persist through the global Console settings store.
+        var settings = MakeSettings();
+        var vm = new ConsoleViewModel(new LineGrbl(), settings);
+        var services = new ServiceCollection();
+        services.AddSingleton(vm);
+        using var provider = services.BuildServiceProvider();
+        var module = new ConsoleModule();
+        module.AttachServices(provider);
+
+        var bools = module.GetBoolSettingFields().ToList();
+        var fields = module.GetSettingFields().ToList();
+
+        Assert.Equal(
+            ["module.console.verbose", "module.console.autoScroll",
+             "module.console.filterRealtime", "module.console.showAllRealtime"],
+            bools.Select(f => f.Key));
+        Assert.Equal([200d, 1000d], fields.Select(f => f.Get()));
+        Assert.Equal("ms", fields[0].Unit);
+        Assert.Equal("ms", fields[1].Unit);
+
+        bools[0].Set(true);
+        bools[2].Set(true);
+        fields[0].Set(120);
+        fields[1].Set(600);
+
+        Assert.True(vm.Verbose);
+        Assert.True(vm.FilterRealtime);
+        Assert.Equal(120, vm.ReportPollIntervalMs);
+        Assert.Equal(600, vm.IdleReportIntervalMs);
+
+        var reloaded = ConsoleSettingsStore.Load(new SettingsService(settings.SettingsDir).Global);
+        Assert.True(reloaded.Verbose);
+        Assert.True(reloaded.FilterRealtime);
+        Assert.Equal(120, reloaded.ReportPollIntervalMs);
+        Assert.Equal(600, reloaded.IdleReportIntervalMs);
     }
 }
