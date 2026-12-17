@@ -522,19 +522,59 @@ public class MachineKinematicsResolverTests
     }
 
     [Fact]
-    public void A_both_height_pair_keeps_its_stored_order()
+    public void A_both_height_pair_keeps_its_stored_order_and_is_flagged()
     {
-        // Both pair axes Height is undefined geometry; the resolver must not guess —
-        // the stored order stands, like any pair without a single Height axis.
+        // Both pair axes Height is undefined geometry: the resolver must not guess,
+        // so the stored order stands, and the duplicate direction is an error.
         var profile = Profile(MachineTypes.Foam,
             Plane(Axis(0, AxisDirection.Height), Axis(1, AxisDirection.Height)),
             Plane(Axis(2, AxisDirection.Height), Axis(3, AxisDirection.Height)));
 
         var k = MachineKinematicsResolver.Resolve(profile, "XYZA", 4);
 
-        Assert.True(k.IsValid, string.Join("; ", k.Problems.Select(p => p.Message)));
+        Assert.False(k.IsValid);
+        Assert.Equal(2, k.Errors.Count());
+        Assert.All(k.Errors, p => Assert.Equal(KinematicsProblemCodes.PlaneDirectionDuplicate, p.Code));
         Assert.Equal(new[] { 0, 1 }, k.PlaneIndices(0));
         Assert.Equal(new[] { 2, 3 }, k.PlaneIndices(1));
+    }
+
+    [Fact]
+    public void A_plane_repeating_a_direction_is_an_error()
+    {
+        var k = MachineKinematicsResolver.Resolve(Profile(MachineTypes.Mill,
+            Plane(Axis(0, AxisDirection.Width), Axis(1, AxisDirection.Width), Axis(2, AxisDirection.Height))),
+            "XYZ", 3);
+
+        var problem = Assert.Single(k.Errors);
+        Assert.Equal(KinematicsProblemCodes.PlaneDirectionDuplicate, problem.Code);
+        Assert.Equal(0, problem.Plane);
+        Assert.Equal(1, problem.AxisIndex);
+    }
+
+    [Fact]
+    public void An_undefined_direction_value_is_an_error_and_cannot_bypass_the_collapse_check()
+    {
+        var k = MachineKinematicsResolver.Resolve(Profile(MachineTypes.Mill,
+            Plane(Axis(0, AxisDirection.Width), Axis(1, AxisDirection.Height), Axis(2, (AxisDirection)9))),
+            "XYZ", 3);
+
+        Assert.False(k.IsValid);
+        Assert.Contains(k.Errors, p => p.Code == KinematicsProblemCodes.AxisDirection);
+        Assert.Contains(k.Errors, p => p.Code == KinematicsProblemCodes.PlaneDirectionDuplicate);
+    }
+
+    [Fact]
+    public void Relabelling_directions_rotates_the_world_mapping()
+    {
+        // A sideways frame is expressible: the same mill preset with its first
+        // two directions swapped maps index 0 -> world Y and index 1 -> world X.
+        var k = MachineKinematicsResolver.Resolve(Profile(MachineTypes.Mill,
+            Plane(Axis(0, AxisDirection.Length), Axis(1, AxisDirection.Width), Axis(2, AxisDirection.Height))),
+            "XYZ", 3);
+
+        Assert.True(k.IsValid, string.Join("; ", k.Problems.Select(p => p.Message)));
+        Assert.Equal(new[] { 1, 0, 2 }, k.WorldAxesFor(0));
     }
 
     /* ------------------- pre-migration and hand-edited profiles ------------------- */

@@ -175,8 +175,27 @@ public static class MachineKinematicsResolver
                     "(horizontal, vertical, perpendicular).", plane: p));
             }
 
+            // A plane's axes each feed a different world axis (Width→X, Length→Y,
+            // Height→Z). A repeated direction inside one plane therefore collapses
+            // two axes onto the same world axis; that is a profile error, not a
+            // layout variant. The same directions on two parallel planes are fine
+            // (each tower of a foam machine has its own Length and Height axis).
+            // An overfull plane is already unusable; report only tooManyAxes for it
+            // rather than cascading duplicate-direction errors from a guessed layout.
+            var seenDirections = axes.Count <= 3 ? new HashSet<int>() : null;
             foreach (var axis in axes)
             {
+                // An out-of-range index is already invalid on its own; its duplicate
+                // sentence would have no valid axis number to substitute.
+                if (seenDirections is not null && axis.Index is >= 0 and <= 8
+                    && !seenDirections.Add(MachineKinematics.WorldAxisForDirection(axis.Direction)))
+                {
+                    problems.Add(Error(KinematicsProblemCodes.PlaneDirectionDuplicate,
+                        $"Axis index {axis.Index} maps to the same world axis as another axis in plane {p + 1}; " +
+                        "each axis in a plane must map to a different world axis.",
+                        plane: p, axisIndex: axis.Index));
+                }
+
                 if (axis.Kind == AxisKind.Rotary)
                 {
                     problems.Add(Error(KinematicsProblemCodes.PlaneRotaryAxis,
@@ -229,6 +248,13 @@ public static class MachineKinematicsResolver
             {
                 problems.Add(Error(KinematicsProblemCodes.AxisSign,
                     $"Axis index {axis.Index} has sign {axis.Sign}; the sign must be +1 or -1.",
+                    plane: plane, axisIndex: axis.Index));
+            }
+
+            if (!Enum.IsDefined(axis.Direction))
+            {
+                problems.Add(Error(KinematicsProblemCodes.AxisDirection,
+                    $"Axis index {axis.Index} has direction value {(int)axis.Direction}; expected Width, Length or Height.",
                     plane: plane, axisIndex: axis.Index));
             }
 
@@ -347,9 +373,10 @@ public static class MachineKinematicsResolver
     // a plane whose cross pair spans Height always resolves with the Height axis in
     // the vertical slot, so jog, the outline sweep and the 2D plotter draw the cross
     // the 3D views place — a height is vertical by definition. Pairs without a
-    // Height axis keep their stored order (the mill's Width/Length), a both-Height
-    // pair is undefined and keeps it too, slot 2 never moves, and the stored profile
-    // is untouched: the swapped plane is a new ProfilePlane sharing axis references.
+    // Height axis keep their stored order (the mill's Width/Length). A both-Height
+    // pair keeps its stored order too and is flagged as a duplicate direction by
+    // ValidatePlanes; slot 2 never moves, and the stored profile is untouched: the
+    // swapped plane is a new ProfilePlane sharing axis references.
     private static List<ProfilePlane> CanonicalCrossOrder(List<ProfilePlane> planes)
     {
         var ordered = new List<ProfilePlane>(planes.Count);

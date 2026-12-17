@@ -58,12 +58,16 @@ public static class KinematicsProblemCodes
     public const string AxisIndexDuplicate = "axis.indexDuplicate";
     /// <summary>Invariant 9: <c>Sign</c> is neither +1 nor -1.</summary>
     public const string AxisSign = "axis.sign";
+    /// <summary>An axis direction is not one of Width / Length / Height.</summary>
+    public const string AxisDirection = "axis.direction";
     /// <summary>Invariant 2: a plane holds more than three axes.</summary>
     public const string PlaneTooManyAxes = "plane.tooManyAxes";
     /// <summary>Invariant 3: a rotary axis sits inside a plane.</summary>
     public const string PlaneRotaryAxis = "plane.rotaryAxis";
     /// <summary>Invariant 4: multi-plane machines' planes do not share their in-plane pair.</summary>
     public const string PlaneDirectionPair = "plane.directionPair";
+    /// <summary>A plane repeats a direction: two of its axes would feed the same world axis.</summary>
+    public const string PlaneDirectionDuplicate = "plane.directionDuplicate";
     /// <summary>Invariant 5: the plane list or a plane's axis count differs from the preset.</summary>
     public const string PlaneCountMismatch = "plane.countMismatch";
     /// <summary>Invariant 6: a single-plane machine carries a non-zero separation.</summary>
