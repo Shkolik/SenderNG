@@ -41,9 +41,12 @@ using SenderNG.ViewModels;
 
 namespace SenderNG.Modules.Plugins;
 
-public class CoolantViewModel : ViewModelBase
+public class CoolantViewModel : ViewModelBase, IDisposable
 {
     private readonly IGrblService _grbl;
+    private readonly IDisposable _stateSubscription;
+    private readonly EventHandler _capabilitiesHandler;
+    private bool _disposed;
 
     private bool _isFlood;
     public bool IsFlood
@@ -74,7 +77,28 @@ public class CoolantViewModel : ViewModelBase
         ToggleMistCommand = new DelegateCommand(_ => Toggle(GrblRealtime.CoolantMistToggle));
 
         // State mirrors the machine (override toggles are echoed back via State).
-        grbl.State.Subscribe(s => UiThread.Post(() => ApplyState(s)));
+        _stateSubscription = grbl.State.Subscribe(s => UiThread.Post(() => ApplyState(s)));
+
+        // The panel is built before the connect handshake, when the capabilities
+        // are still Unknown (Mist = false). The handshake arrives later: without
+        // this the IsVisible binding never re-evaluates and Mist stays hidden.
+        _capabilitiesHandler = (_, _) => UiThread.Post(OnCapabilitiesChanged);
+        grbl.CapabilitiesChanged += _capabilitiesHandler;
+    }
+
+    private void OnCapabilitiesChanged()
+    {
+        OnPropertyChanged(nameof(HasFlood));
+        OnPropertyChanged(nameof(HasMist));
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        _grbl.CapabilitiesChanged -= _capabilitiesHandler;
+        _stateSubscription.Dispose();
     }
 
     private void Toggle(byte realtimeCode)

@@ -108,9 +108,16 @@ public class CoolantCapabilityVisibilityTests
     {
         private readonly System.Reactive.Subjects.BehaviorSubject<MachineState> _sub =
             new(new MachineState(3));
+        private ControllerCapabilities _caps = caps;
         public bool IsConnected => true;
         public System.IObservable<MachineState> State => _sub;
-        public ControllerCapabilities Capabilities => caps;
+        public ControllerCapabilities Capabilities => _caps;
+        public event EventHandler? CapabilitiesChanged;
+        public void SetCapabilities(ControllerCapabilities caps)
+        {
+            _caps = caps;
+            CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
+        }
         public Task ConnectAsync(string port) => Task.CompletedTask;
         public void Disconnect() { }
         public void SendRealtime(byte code) { }
@@ -135,6 +142,24 @@ public class CoolantCapabilityVisibilityTests
 
         Assert.True(vm.HasFlood);
         Assert.True(vm.HasMist);
+    }
+
+    [Fact]
+    public void Capabilities_arriving_after_construction_show_the_mist_toggle()
+    {
+        // The panel is built before connecting (capabilities Unknown -> mist off);
+        // the handshake must re-evaluate the visibility binding, not leave it stale.
+        var grbl = new CapsGrbl(ControllerCapabilities.Unknown);
+        using var vm = new CoolantViewModel(grbl);
+        Assert.False(vm.HasMist);
+        var raised = new List<string>();
+        vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName ?? string.Empty);
+
+        grbl.SetCapabilities(ControllerCapabilities.Full);
+
+        Assert.True(vm.HasMist);
+        Assert.Contains(nameof(CoolantViewModel.HasMist), raised);
+        Assert.Contains(nameof(CoolantViewModel.HasFlood), raised);
     }
 }
 
