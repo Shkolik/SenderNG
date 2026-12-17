@@ -84,13 +84,16 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
     private int _pollIntervalMs = 200;
     private int _healthCheckIntervalMs = 1000;
     private int _currentPollPeriodMs;
-    // Idle-rate control: when the controller is settled in Idle and nothing was
-    // sent recently, the '?' poll backs off to IdlePollIntervalMs so the console
-    // isn't spammed with identical <Idle|...> lines (ioSender's quieter idle
-    // behaviour). Any send reverts to the fast rate immediately, and a stale
-    // report window (controller stopped talking) or a non-Idle state (jog, run,
-    // hold) keeps the fast rate too. Volatile so PollTick (timer thread) and
-    // SendCoreAsync (caller thread) read each other's writes.
+    // Optional idle-rate control (disabled by default): when IdlePollIntervalMs
+    // is set and the controller is settled in Idle with nothing sent recently,
+    // the '?' poll backs off to that interval to quieten the console. grblHAL
+    // does not push input-pin changes — limit/probe Pn: bits only arrive in
+    // status reports — so the default keeps the fast rate: a 1.5 s idle poll
+    // made the signal lamps lag up to a second and a half behind the switch.
+    // Any send reverts to the fast rate immediately, and a stale report window
+    // (controller stopped talking) or a non-Idle state (jog, run, hold) keeps
+    // the fast rate too. Volatile so PollTick (timer thread) and SendCoreAsync
+    // (caller thread) read each other's writes.
     private long _lastStatusReportTicks;
     private long _lastSendTicks;
     private static readonly TimeSpan FastActivityLingerDefault = TimeSpan.FromSeconds(2);
@@ -178,12 +181,15 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
     }
 
     /// <summary>
-    /// Back-off '?'-poll interval in ms used while the controller is Idle and
-    /// nothing was sent recently (≥2× the fast interval). Console chatter drops
-    /// from ~5 lines/s to ~1 every 1.5 s; jog, run, hold, a pending send or a
-    /// controller that stopped reporting always keep the fast rate.
+    /// Opt-in back-off '?'-poll interval in ms used while the controller is Idle
+    /// and nothing was sent recently. 0 (default) disables the back-off — the
+    /// poll stays at <see cref="PollIntervalMs"/> so limit/probe (<c>Pn:</c>)
+    /// changes reach the signal LEDs within one poll period, since grblHAL only
+    /// reports input state when polled. Set a larger value for a quieter console
+    /// (jog, run, hold, a pending send or a controller that stopped reporting
+    /// always keep the fast rate).
     /// </summary>
-    public int IdlePollIntervalMs { get; set; } = 1500;
+    public int IdlePollIntervalMs { get; set; }
 
     /// <summary>How long after an app send the poller keeps the fast rate even
     /// though the controller already shows Idle (lets the DRO catch the reply's
@@ -516,8 +522,10 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         var idle = _subject.Value.Status.StartsWith("Idle", StringComparison.OrdinalIgnoreCase)
                    && reportFresh
                    && !recentlySent;
-        if ((idle ? IdlePollIntervalMs : _pollIntervalMs) != _currentPollPeriodMs)
-            SetPollRate(idle ? IdlePollIntervalMs : _pollIntervalMs);
+        var idlePeriod = IdlePollIntervalMs > 0 ? IdlePollIntervalMs : _pollIntervalMs;
+        var targetPeriod = idle ? idlePeriod : _pollIntervalMs;
+        if (targetPeriod != _currentPollPeriodMs)
+            SetPollRate(targetPeriod);
 
         // Re-check right before writing: a byte-channel handover may have started
         // after the guard at the top of this tick; a '?' inside a binary frame

@@ -492,10 +492,11 @@ public class RealGrblServiceTests
     [Trait("Category", "Timing")]
     public async Task Poller_backs_off_when_idle_and_speeds_up_on_activity()
     {
-        // The '?' poll runs at the fast rate whenever anything may be happening
+        // Opt-in behavior: IdlePollIntervalMs is 0 (disabled) by default so the
+        // signal lamps stay live; a host may set it to quieten the console. When
+        // set, the '?' poll runs at the fast rate whenever anything may be happening
         // (jog/run/hold, a recent send, or a controller that stopped reporting)
-        // and backs off to IdlePollIntervalMs only for a settled Idle — that's
-        // what keeps the console quiet without delaying DRO/run-state feedback.
+        // and backs off to IdlePollIntervalMs only for a settled Idle.
         var transport = new FakeGrblTransport();
         using var svc = new RealGrblService(transport)
         {
@@ -524,6 +525,29 @@ public class RealGrblServiceTests
         Assert.Equal(50, svc.CurrentPollPeriodMs);
         transport.Enqueue("ok");
         await send.WaitAsync(TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    [Trait("Category", "Timing")]
+    public async Task Poller_keeps_the_fast_rate_when_idle_by_default()
+    {
+        // grblHAL does not push input-pin changes: limit/probe Pn: bits only arrive
+        // in status reports, so the idle back-off is opt-in. By default the poll
+        // must stay at PollIntervalMs while Idle or the signal lamps lag by up to
+        // a second and a half behind the switch.
+        var transport = new FakeGrblTransport();
+        var polls = 0;
+        transport.OnStatusRequest = () => Interlocked.Increment(ref polls);
+        using var svc = new RealGrblService(transport) { PollIntervalMs = 50 };
+        await svc.ConnectAsync("fake");
+        transport.Enqueue("<Idle|MPos:0,0,0|Pn:>");
+        await WaitUntil(() => svc.CurrentPollPeriodMs == 50);
+
+        await Task.Delay(400);
+
+        Assert.Equal(50, svc.CurrentPollPeriodMs);
+        Assert.True(Volatile.Read(ref polls) >= 4,
+            $"expected the fast poll to keep running while Idle, saw {polls} status requests");
     }
 
     [Fact]
@@ -611,10 +635,6 @@ public class RealGrblServiceTests
         using var svc = new RealGrblService(transport)
         {
             PollIntervalMs = 50,
-            // Pinned for the same reason as the long-command test: the idle back-off's
-            // 1500 ms period is longer than the window, so one idle tick starves the
-            // held wait and reads as a spurious timeout.
-            IdlePollIntervalMs = 50,
             CommandTimeout = TimeSpan.FromSeconds(1),
         };
         await svc.ConnectAsync("fake");
@@ -668,13 +688,6 @@ public class RealGrblServiceTests
         using var svc = new RealGrblService(transport)
         {
             PollIntervalMs = 50,
-            // Pin the idle back-off. Its default period is 1500 ms — five times the
-            // window this test used to run against — so a single idle reclassification
-            // (or one starved timer tick) silences the poller for longer than the
-            // CommandTimeout and the wait times out. That is what failed on CI. The
-            // property under test is "reports slide the deadline", not "the back-off
-            // happens to stay out of the way", so it is pinned to the fast rate.
-            IdlePollIntervalMs = 50,
             CommandTimeout = TimeSpan.FromSeconds(1),
         };
         await svc.ConnectAsync("fake");
@@ -739,9 +752,6 @@ public class RealGrblServiceTests
         using var svc = new RealGrblService(transport)
         {
             PollIntervalMs = 50,
-            // Pinned: the idle back-off's 1500 ms period exceeds the window, so one idle
-            // tick would starve the held line's wait and read as "fail: timeout".
-            IdlePollIntervalMs = 50,
             CommandTimeout = TimeSpan.FromSeconds(1),
         };
         await svc.ConnectAsync("fake");

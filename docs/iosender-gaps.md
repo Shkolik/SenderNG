@@ -18,11 +18,14 @@ controller. Demo mode masks these gaps in day-to-day use.
       (injectable `IGrblTransport`) that feeds status reports into
       `StatusReportParser` continuously, plus a suspendable `?` poller
       (ioSender `PollGrbl` semantics). Verified on a real grbl 1.2i board @ COM6
-      (live status, `$$`, `$I`). The poller backs off to
-      `IdlePollIntervalMs` (1.5 s) once the controller is settled in Idle with
-      fresh reports and no recent send, so the console isn't spammed with
-      identical `<Idle|...>` lines; jog/run/hold, a send in the 2 s linger
-      window, or a controller that stopped reporting all keep the fast rate.
+      (live status, `$$`, `$I`). The poller runs at `PollIntervalMs` (200 ms)
+      even while Idle: grblHAL does not push input-pin changes — limit/probe
+      `Pn:` bits only appear in status reports — so an idle back-off delayed the
+      signal lamps by up to the back-off period. `IdlePollIntervalMs` is now
+      opt-in (`0` = disabled by default); when set, a settled Idle with fresh
+      reports and no recent send backs off to it for a quieter console, while
+      jog/run/hold, a send in the 2 s linger window, or a controller that
+      stopped reporting keep the fast rate.
 
 SenderNG's jog is **click-to-jog** (each button press sends one `$J=G91 …`
 command); **continuous jog** (hold-to-jog with velocity-based `$J=` and
