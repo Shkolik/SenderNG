@@ -98,6 +98,7 @@ public sealed class WorkParametersViewModel : ViewModelBase
     private readonly SettingsService? _settingsService;
     private readonly IDisposable _stateSubscription;
     private readonly IDisposable _workParametersSubscription;
+    private readonly EventHandler _capabilitiesHandler;
     private bool _controllerJob;
     private string _selectedCoordinateSystem = "G54";
     private int _selectedTool;
@@ -116,9 +117,21 @@ public sealed class WorkParametersViewModel : ViewModelBase
         _stateSubscription = grbl.State.Subscribe(s => UiThread.Post(() => ApplyState(s)));
         _workParametersSubscription = grbl.WorkParametersChanges.Subscribe(
             p => UiThread.Post(() => Refresh(p)));
+        _capabilitiesHandler = (_, _) => UiThread.Post(OnCapabilitiesChanged);
+        grbl.CapabilitiesChanged += _capabilitiesHandler;
         if (_settingsService is not null)
             _settingsService.Changed += OnSettingsChanged;
         Refresh();
+    }
+
+    /// <summary>The selector list and the enabled state depend on the controller
+    /// identity; the panel is built before the connect handshake, so refresh when
+    /// the capabilities arrive (and when they are cleared on disconnect).</summary>
+    private void OnCapabilitiesChanged()
+    {
+        OnPropertyChanged(nameof(CoordinateSystemCodes));
+        OnPropertyChanged(nameof(CanChange));
+        Refresh(_grbl.WorkParameters);
     }
 
     public ObservableCollection<WorkCoordinateRow> CoordinateSystems { get; } = new();

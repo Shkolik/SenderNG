@@ -387,6 +387,7 @@ public sealed class GrblSettingsViewModel : ViewModelBase
     private readonly IGrblSettingsProvider _provider;
     private readonly IGrblService _grbl;
     private readonly IDisposable _stateSubscription;
+    private readonly EventHandler _connectionHandler;
     private bool _controllerJob;
     private readonly LocalizationService _localization;
     private readonly IFileDialogService? _dialogs;
@@ -518,6 +519,10 @@ public sealed class GrblSettingsViewModel : ViewModelBase
             _controllerJob = job;
             SenderNG.UiThread.Post(() => OnPropertyChanged(nameof(CanTransfer)));
         });
+        // A connection change is not a state emission: re-evaluate the transfer
+        // gate (the panel is built before the connect handshake completes).
+        _connectionHandler = (_, _) => UiThread.Post(() => OnPropertyChanged(nameof(CanTransfer)));
+        grbl.ConnectionChanged += _connectionHandler;
 
         LoadCommand = new DelegateCommand(_ => _ = LoadAsync());
         SaveCommand = new DelegateCommand(_ => _ = SaveAsync());

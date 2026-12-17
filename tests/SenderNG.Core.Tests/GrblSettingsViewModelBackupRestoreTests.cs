@@ -73,9 +73,19 @@ public class GrblSettingsViewModelBackupRestoreTests
         public Dictionary<string, Exception> ThrowsByLine { get; } = new(StringComparer.Ordinal);
         public ControllerCapabilities Capabilities { get; init; } = new() { NumAxes = 3 };
         public bool IsConnected { get; private set; }
+        public event EventHandler? ConnectionChanged;
         public IObservable<MachineState> State { get; } = new Subject<MachineState>();
-        public Task ConnectAsync(string port) { IsConnected = true; return Task.CompletedTask; }
-        public void Disconnect() => IsConnected = false;
+        public Task ConnectAsync(string port)
+        {
+            IsConnected = true;
+            ConnectionChanged?.Invoke(this, EventArgs.Empty);
+            return Task.CompletedTask;
+        }
+        public void Disconnect()
+        {
+            IsConnected = false;
+            ConnectionChanged?.Invoke(this, EventArgs.Empty);
+        }
         public void SendRealtime(byte code) { }
 
         public Task SendAsync(string line)
@@ -599,9 +609,12 @@ public class GrblSettingsViewModelBackupRestoreTests
         var vm = CreateVm(provider, grbl, dialogs);
         await vm.LoadAsync();
         Assert.False(vm.CanTransfer); // never connected
+        var raised = new List<string>();
+        vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName ?? string.Empty);
 
         await grbl.ConnectAsync("stub");
         Assert.True(vm.CanTransfer);
+        Assert.Contains(nameof(GrblSettingsViewModel.CanTransfer), raised);
 
         var path = TempFile(".json");
         dialogs.SavePath = path;

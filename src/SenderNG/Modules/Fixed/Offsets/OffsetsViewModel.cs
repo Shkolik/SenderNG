@@ -206,8 +206,10 @@ public sealed class OffsetsViewModel : ViewModelBase
     private readonly MachineProfile _profile;
     private readonly IDisposable _stateSubscription;
     private readonly IDisposable _workParametersSubscription;
+    private readonly EventHandler _capabilitiesHandler;
     private MachineState _lastState = new();
     private int _axisCount = 3;
+    private bool _rowsForHal;
     private string _selectedOffset = "G54";
     private string _status = string.Empty;
     private bool _saving;
@@ -229,6 +231,8 @@ public sealed class OffsetsViewModel : ViewModelBase
         _stateSubscription = grbl.State.Subscribe(s => UiThread.Post(() => ApplyState(s)));
         _workParametersSubscription = grbl.WorkParametersChanges.Subscribe(
             p => UiThread.Post(() => ApplySnapshot(p)));
+        _capabilitiesHandler = (_, _) => UiThread.Post(OnCapabilitiesChanged);
+        grbl.CapabilitiesChanged += _capabilitiesHandler;
         ApplySnapshot(grbl.WorkParameters);
         // Initial selection is programmatic — never sends an activation.
         if (SetField(ref _selectedOffset, Rows.FirstOrDefault()?.Code ?? "G54"))
@@ -245,6 +249,18 @@ public sealed class OffsetsViewModel : ViewModelBase
     }
 
     public OffsetsConfig Config { get; private set; }
+
+    /// <summary>The controller identity decides which coordinate systems and the
+    /// tool table are offered; the editor may be built before the handshake (or
+    /// survive a reconnect to a different board), so re-apply the snapshot and
+    /// re-raise the capability gates when the capabilities arrive/clear.</summary>
+    private void OnCapabilitiesChanged()
+    {
+        ApplySnapshot(_grbl.WorkParameters);
+        OnPropertyChanged(nameof(ControllerSupportsToolTable));
+        OnPropertyChanged(nameof(SupportedSystems));
+        OnPropertyChanged(nameof(ShowToolTableSection));
+    }
 
     public ObservableCollection<EditableOffsetRow> Rows { get; } = new();
     public ObservableCollection<EditableToolRow> Tools { get; } = new();
@@ -361,6 +377,7 @@ public sealed class OffsetsViewModel : ViewModelBase
             return;
         Save();
         OnPropertyChanged(nameof(ShowToolTable));
+        OnPropertyChanged(nameof(ShowToolTableSection));
     }
 
     private void OnSettingsChanged()
@@ -371,6 +388,7 @@ public sealed class OffsetsViewModel : ViewModelBase
         Config.PropertyChanged += OnConfigPropertyChanged;
         OnPropertyChanged(nameof(Config));
         OnPropertyChanged(nameof(ShowToolTable));
+        OnPropertyChanged(nameof(ShowToolTableSection));
         // Mode-aware visible-tool count: re-read it (the active mode may have
         // changed or App Settings edited it) and rebuild the grid when it moved.
         // The fresh rows must immediately show the controller's current table
@@ -382,6 +400,7 @@ public sealed class OffsetsViewModel : ViewModelBase
         {
             _visibleTools = visibleTools;
             OnPropertyChanged(nameof(VisibleTools));
+            OnPropertyChanged(nameof(ShowToolTableSection));
             BuildTools();
             MergeToolState(_grbl.WorkParameters, _grbl.ControllerKey ?? "unknown");
         }
@@ -427,9 +446,11 @@ public sealed class OffsetsViewModel : ViewModelBase
         // ports keeps them), so a different machine never inherits this one's.
         var controllerKey = _grbl.ControllerKey ?? "unknown";
         var effectiveToolCount = EffectiveToolCount(caps);
-        if (axisCount != _axisCount || Rows.Count == 0)
+        var hal = caps.IsGrblHAL;
+        if (axisCount != _axisCount || Rows.Count == 0 || hal != _rowsForHal)
         {
             _axisCount = axisCount;
+            _rowsForHal = hal;
             BuildRows(parameters);
             OnPropertyChanged(nameof(AxisNames));
             OnPropertyChanged(nameof(ToolColumnHeaders));

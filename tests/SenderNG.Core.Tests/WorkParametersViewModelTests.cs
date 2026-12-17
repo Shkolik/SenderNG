@@ -224,10 +224,40 @@ public sealed class WorkParametersTests
         Assert.Contains("G59.3", vm.CoordinateSystemCodes);
     }
 
+    [Fact]
+    public void Capabilities_arriving_after_construction_refresh_systems_and_the_change_gate()
+    {
+        // The right panel is built before connecting: Unknown capabilities hide
+        // G59.x and leave the selector disabled. The handshake must re-raise both.
+        var grbl = new CapsStub(ControllerCapabilities.Unknown) { Connected = false };
+        var vm = new WorkParametersViewModel(grbl);
+        Assert.Equal(["G54", "G55", "G56", "G57", "G58", "G59"], vm.CoordinateSystemCodes);
+        Assert.False(vm.CanChange);
+        var raised = new List<string>();
+        vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName ?? string.Empty);
+
+        grbl.SetCapabilities(ControllerCapabilities.Full, connected: true);
+
+        Assert.Equal(9, vm.CoordinateSystemCodes.Count);
+        Assert.Contains("G59.3", vm.CoordinateSystemCodes);
+        Assert.True(vm.CanChange);
+        Assert.Contains(nameof(WorkParametersViewModel.CoordinateSystemCodes), raised);
+        Assert.Contains(nameof(WorkParametersViewModel.CanChange), raised);
+    }
+
     private sealed class CapsStub(ControllerCapabilities caps) : IGrblService
     {
-        public bool IsConnected => true;
-        public ControllerCapabilities Capabilities => caps;
+        private ControllerCapabilities _caps = caps;
+        public bool Connected { get; set; } = true;
+        public bool IsConnected => Connected;
+        public ControllerCapabilities Capabilities => _caps;
+        public event EventHandler? CapabilitiesChanged;
+        public void SetCapabilities(ControllerCapabilities caps, bool connected = true)
+        {
+            _caps = caps;
+            Connected = connected;
+            CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
+        }
         public IObservable<MachineState> State => Observable.Never<MachineState>();
         public Task ConnectAsync(string port) => Task.CompletedTask;
         public void Disconnect() { }

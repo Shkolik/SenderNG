@@ -60,6 +60,12 @@ public class JogViewModelTests
     {
         private readonly BehaviorSubject<MachineState> _subject = new(new MachineState(numAxes));
         public bool IsConnected { get; set; } = true;
+        public event EventHandler? ConnectionChanged;
+        public void SetConnected(bool connected)
+        {
+            IsConnected = connected;
+            ConnectionChanged?.Invoke(this, EventArgs.Empty);
+        }
         public ControllerCapabilities Capabilities => capabilities ?? ControllerCapabilities.Unknown;
         public IObservable<MachineState> State => _subject;
         public Task ConnectAsync(string port) => Task.CompletedTask;

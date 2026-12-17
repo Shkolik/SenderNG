@@ -310,8 +310,11 @@ public sealed class OffsetsViewModelTests
         Assert.True(vm.ShowToolTableSection);
 
         // User preference hides the whole section.
+        var raised = new List<string>();
+        vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName ?? string.Empty);
         vm.ShowToolTable = false;
         Assert.False(vm.ShowToolTableSection);
+        Assert.Contains(nameof(OffsetsViewModel.ShowToolTableSection), raised);
     }
 
     [Fact]
@@ -327,6 +330,29 @@ public sealed class OffsetsViewModelTests
         Assert.DoesNotContain(vm.Rows, row => row.Code.StartsWith("G59."));
         Assert.Equal(["G54", "G55", "G56", "G57", "G58", "G59"], vm.Rows.Select(r => r.Code));
         Assert.Equal(6, vm.OffsetCodes.Count);
+    }
+
+    [Fact]
+    public void Capability_change_reveals_the_tool_table_and_g59x_rows()
+    {
+        // Built before the handshake: Unknown capabilities look like classic grbl,
+        // so the tool table is hidden and only G54..G59 are offered. The $I
+        // handshake must reveal the section and the HAL-only systems.
+        var grbl = new MutableCapsGrbl();
+        var vm = new OffsetsViewModel(grbl, MakeSettings());
+        Assert.False(vm.ControllerSupportsToolTable);
+        Assert.False(vm.ShowToolTableSection);
+        Assert.Equal(["G54", "G55", "G56", "G57", "G58", "G59"], vm.Rows.Select(r => r.Code));
+        var raised = new List<string>();
+        vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName ?? string.Empty);
+
+        grbl.SetCapabilities(ControllerCapabilities.Full);
+
+        Assert.True(vm.ControllerSupportsToolTable);
+        Assert.True(vm.ShowToolTableSection);
+        Assert.Equal(9, vm.Rows.Count);
+        Assert.Contains("G59.3", vm.OffsetCodes);
+        Assert.Contains(nameof(OffsetsViewModel.ShowToolTableSection), raised);
     }
 
     [Fact]
@@ -351,6 +377,25 @@ public sealed class OffsetsViewModelTests
     /// <summary>Minimal IGrblService double exposing configurable capabilities.
     /// Defaults to classic grbl (no HAL) with the classic $# system set.
     /// </summary>
+    private sealed class MutableCapsGrbl : IGrblService
+    {
+        private ControllerCapabilities _caps = ControllerCapabilities.Unknown;
+        public bool IsConnected => true;
+        public ControllerCapabilities Capabilities => _caps;
+        public event EventHandler? CapabilitiesChanged;
+        public WorkParameters WorkParameters { get; } = WorkParameters.CreateDefault(3, 4);
+        public IObservable<MachineState> State => System.Reactive.Linq.Observable.Never<MachineState>();
+        public Task ConnectAsync(string port) => Task.CompletedTask;
+        public void Disconnect() { }
+        public void SendRealtime(byte code) { }
+        public Task SendAsync(string line) => Task.CompletedTask;
+        public void SetCapabilities(ControllerCapabilities caps)
+        {
+            _caps = caps;
+            CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
     private sealed class ClassicGrblStub : IGrblService
     {
         private readonly System.Reactive.Subjects.BehaviorSubject<MachineState> _subject = new(new MachineState(3));

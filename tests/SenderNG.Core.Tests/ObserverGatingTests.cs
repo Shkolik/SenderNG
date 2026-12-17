@@ -95,6 +95,27 @@ public class ObserverGatingTests
     }
 
     [Fact]
+    public void Dro_zero_tracks_the_connection_state()
+    {
+        // The DRO is built before connecting: a connection change is not a state
+        // emission, so the zero gate must be re-raised on ConnectionChanged.
+        var grbl = new JogViewModelTests.RecordingGrbl([]);
+        grbl.IsConnected = false;
+        var vm = new DroViewModel(grbl);
+        Assert.False(vm.CanZero);
+        var raised = new List<string>();
+        vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName ?? string.Empty);
+
+        grbl.SetConnected(true);
+        Assert.True(vm.CanZero);
+        Assert.Contains(nameof(DroViewModel.CanZero), raised);
+
+        grbl.SetConnected(false);
+        Assert.False(vm.CanZero);
+        Assert.Equal(2, raised.Count(name => name == nameof(DroViewModel.CanZero)));
+    }
+
+    [Fact]
     public async Task Offsets_editor_is_disabled_while_a_controller_job_streams()
     {
         var grbl = new JogViewModelTests.RecordingGrbl([]);

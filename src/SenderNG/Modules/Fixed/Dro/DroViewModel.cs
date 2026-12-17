@@ -93,6 +93,7 @@ public sealed class AxisPosition : ViewModelBase
 public class DroViewModel : ViewModelBase
 {
     private bool _controllerJob;
+    private readonly EventHandler _connectionHandler;
 
     /// <summary>Zeroing sets the work offset (G10); refused while an SD job streams.</summary>
     public bool CanZero => _grbl.IsConnected && !_controllerJob;
@@ -113,6 +114,10 @@ public class DroViewModel : ViewModelBase
         _grbl = grbl;
         _kinematics = kinematics;
         grbl.State.Subscribe(s => UiThread.Post(() => ApplyState(s)));
+        // The DRO is built before the connect handshake completes; a connection
+        // change is not a state emission, so re-evaluate the zero gate here.
+        _connectionHandler = (_, _) => UiThread.Post(() => OnPropertyChanged(nameof(CanZero)));
+        grbl.ConnectionChanged += _connectionHandler;
 
         ZeroAxisCommand = new DelegateCommand(p => _ = ZeroAxisAsync(p as string));
         ZeroAllCommand = new DelegateCommand(_ => _ = ZeroAllAsync());
