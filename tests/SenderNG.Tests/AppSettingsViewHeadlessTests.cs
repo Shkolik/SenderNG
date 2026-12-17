@@ -346,6 +346,13 @@ public class AppSettingsViewHeadlessTests
             Assert.False(((NumericSettingEntry)tools.DataContext!).HasUnit);
             Assert.Single(window.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "mm");
 
+            // Both numeric inputs share the leaf's label column, so they start on
+            // the same x even though the labels measure differently.
+            var distanceLeft = box.TranslatePoint(new Point(0, 0), window)!.Value.X;
+            var toolsLeft = tools.TranslatePoint(new Point(0, 0), window)!.Value.X;
+            Assert.True(Math.Abs(distanceLeft - toolsLeft) < 0.5,
+                $"numeric inputs are not aligned ({distanceLeft} vs {toolsLeft})");
+
             window.Close();
         }
         finally

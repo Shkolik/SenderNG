@@ -535,7 +535,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                             <DataTemplate DataType="{x:Type vm:ModuleSettingsLeaf}"
                                           x:DataType="vm:ModuleSettingsLeaf">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                    <StackPanel Orientation="Vertical" Spacing="10" Margin="0,2,10,4">
+                                    <StackPanel Orientation="Vertical" Spacing="10" Margin="0,2,10,4"
+                                                Grid.IsSharedSizeScope="True">
                                         <StackPanel Orientation="Horizontal" Spacing="8">
                                             <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"
                                                        Foreground="{DynamicResource Sender.Text.Strong}" VerticalAlignment="Center" />
@@ -569,12 +570,19 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                                             </ItemsControl.ItemsPanel>
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate x:DataType="vm:NumericSettingEntry">
-                                                    <!-- A shared row grid keeps every input on one x and puts
-                                                         each unit right after its box: label | value | mm. A
-                                                         field the module declares dimensionless shows no suffix
-                                                         at all (the third column collapses to zero). -->
-                                                    <Grid ColumnDefinitions="Auto,Auto,Auto" ColumnSpacing="6"
-                                                          Margin="0,3,0,0">
+                                                    <!-- The label column participates in the leaf's shared
+                                                         size scope, so every numeric input starts on the
+                                                         same x despite different (localized) label widths;
+                                                         each unit sits right after its box: label | value
+                                                         | mm. A field the module declares dimensionless
+                                                         shows no suffix at all (the third column collapses
+                                                         to zero). -->
+                                                    <Grid ColumnSpacing="6" Margin="0,3,0,0">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" SharedSizeGroup="ModuleSettingLabel" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
                                                         <TextBlock Grid.Column="0" Text="{Binding Label}" FontSize="11"
                                                                    VerticalAlignment="Center" />
                                                         <TextBox Grid.Column="1" Classes="num"

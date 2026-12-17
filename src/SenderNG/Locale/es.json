@@ -195,6 +195,7 @@
     "common.mmMin": "mm/min",
     "common.rpm": "rpm",
     "common.stepsPerMm": "pasos/mm",
+    "common.ms": "ms",
     "module.goto.referencePoints": "Puntos de referencia",
     "module.goto.home": "G28 · Origen",
     "module.goto.ref2": "G30 · Ref. 2",

@@ -307,6 +307,9 @@ public class ConsoleViewModelTests
         Assert.Equal([200d, 1000d], fields.Select(f => f.Get()));
         Assert.Equal("ms", fields[0].Unit);
         Assert.Equal("ms", fields[1].Unit);
+        Assert.Equal("common.ms", fields[0].UnitKey);
+        Assert.Equal("module.console.reportPollInterval", fields[0].Key);
+        Assert.Equal("module.console.idleReportInterval", fields[1].Key);
 
         bools[0].Set(true);
         bools[2].Set(true);

@@ -285,6 +285,7 @@
     "common.mmMin": "мм/мин",
     "common.rpm": "об/мин",
     "common.stepsPerMm": "шагов/мм",
+    "common.ms": "мс",
     "module.goto.referencePoints": "Опорные точки",
     "module.goto.home": "G28 · Домой",
     "module.goto.ref2": "G30 · Ист. 2",

@@ -97,12 +97,14 @@ public class ConsoleModule : IModule, IModuleSettingsProvider
                 () => vm.ReportPollIntervalMs,
                 v => vm.ReportPollIntervalMs = (int)Math.Round(v),
                 key: "module.console.reportPollInterval",
+                unitKey: "common.ms",
                 unit: "ms"),
             new ModuleSettingField(
                 "Idle report interval",
                 () => vm.IdleReportIntervalMs,
                 v => vm.IdleReportIntervalMs = (int)Math.Round(v),
                 key: "module.console.idleReportInterval",
+                unitKey: "common.ms",
                 unit: "ms"),
         ];
     }
