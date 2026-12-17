@@ -34,34 +34,22 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 */
 
-// TODO Task 5: expand to full Grbl for RealGrblService - currently minimal 271L vs foamcut 2535L (tech debt, ported caps/ParseCaps only)
 /*
  * Grbl.cs - part of CNC Controls library (portable net10.0)
  * Original v0.44 / Io Engineering - stripped WPF refs for SenderNG
- * Caps parsing retained from foamcut 8ea54fb line ~1241
- * Fix columns[0] = columns[0].Replace at line 2000 retained
+ * Trimmed to the legacy types the ported engine still references.
  */
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Globalization;
-using System.IO;
-using System.Collections.ObjectModel;
 using CNC.GCode;
 
 namespace CNC.Core
 {
     public static class GrblConstants
     {
-        public const string CMD_GETINFO = "$I";
-        public const string CMD_GETINFO_EXTENDED = "$I+";
-        public const string NO_TOOL = "None";
         public const int X_AXIS=0, Y_AXIS=1, Z_AXIS=2, A_AXIS=3, B_AXIS=4, C_AXIS=5, U_AXIS=6, V_AXIS=7, W_AXIS=8;
     }
-
-    public enum GrblStates { Unknown, Idle, Run, Tool, Hold, Home, Check, Jog, Alarm, Door, Sleep }
-    public struct GrblState { public GrblStates State; public int Substate; public Color Color; public bool MPG; }
 
     public class CoordinateValues<T> : ViewModelBase
     {
@@ -71,14 +59,6 @@ namespace CNC.Core
         public bool SuspendNotifications { get=>_suspend; set=>_suspend=value; }
         public T this[int i] { get => arr[i]; set { if(!EqualityComparer<T>.Default.Equals(arr[i],value)){ arr[i]=value; if(!_suspend) OnPropertyChanged("XYZABCUVW".Substring(i,1)); } } }
         public T[] Array => arr;
-    }
-
-    public class AxisLetter : ViewModelBase
-    {
-        public AxisLetter() { Remap(GrblInfo.AxisLetters); }
-        public void Remap(string map) { for(int i=0;i<map.Length;i++) Values[i]=map.Substring(i,1); for(int i=map.Length;i<Values.Length;i++) Values[i]="-"; }
-        public string All { get { string s=""; for(int i=0;i<Values.Length;i++) s+=Values[i]; return s; } }
-        public CoordinateValues<string> Values { get; } = new CoordinateValues<string>();
     }
 
     public class Position : ViewModelBase
@@ -129,78 +109,10 @@ namespace CNC.Core
 
         /// <summary>The active profile's CAM letter aliases (letter → axis index).</summary>
         public static IReadOnlyDictionary<char, int> AxisAliases => Current.AxisAliases;
-        public static string SignalLetters { get; private set; } = "XYZABCUVWEPRDHSBTOMF";
-        public static string PositionFormatString { get; private set; } = string.Empty;
-        public static string Version { get; private set; } = string.Empty;
-        public static int Build { get; internal set; } = 0;
-        public static bool IsGrblHAL => Current.IsGrblHAL;
-        public static string Firmware { get; internal set; } = "grblHAL";
-        public static bool ExtendedProtocol { get; internal set; }
-        public static string Identity { get; private set; } = string.Empty;
-        public static string Options { get; private set; } = string.Empty;
-        public static string NewOptions { get; private set; } = string.Empty;
-        public static int SerialBufferSize { get; internal set; } = 128;
-        public static int PlanBufferSize { get; internal set; } = 16;
-        public static bool ReportProbeResult { get; internal set; } = false;
-        public static bool ForceSetOrigin { get; private set; } = false;
-        public static bool ExpressionsSupported { get; private set; } = false;
         public static int NumAxes => Current.NumAxes;
-        public static int NumTools { get; internal set; } = 0;
-        public static int NumFans { get; private set; } = 0;
-        public static bool HasATC { get; private set; }
-        public static ObservableCollection<string> SystemInfo { get; } = new ObservableCollection<string>();
-        public static bool IsLoaded { get; private set; }
-        public static bool LightBurnCluster { get; internal set; } = false;
-        public static bool HomingEnabled { get; internal set; } = false;
-        public static AxisFlags HomingDirection { get; internal set; } = AxisFlags.None;
-        public static string AxisIndexToLetter(int i)=>Current.AxisIndexToLetter(i);
-        public static int AxisLetterToIndex(string l)=>Current.AxisLetterToIndex(l);
     }
 
-    public class CapsResult
-    {
-        public int NumAxes { get; set; }
-        public int PlanBufferSize { get; set; }
-        public int SerialBufferSize { get; set; }
-        public int NumTools { get; set; }
-    }
-
-    public static partial class Grbl
-    {
-        public static CapsResult ParseCaps(string capsLine)
-        {
-            // Pure: does not mutate GrblInfo static state (fixes TestProcess leakage / test-order dependence)
-            // Defaults mirror GrblInfo initial values
-            int plan = 16, serial = 128, axes = 3, tools = 0;
-            if (capsLine != null && capsLine.StartsWith("[OPT:", StringComparison.Ordinal))
-            {
-                var inner = capsLine.Substring(5).TrimEnd(']');
-                var parts = inner.Split(',');
-                var nums = new List<int>();
-                int off = 0;
-                if (parts.Length > 0 && parts[0].Any(c => char.IsLetter(c))) off = 1;
-                for (int i = off; i < parts.Length; i++)
-                    if (int.TryParse(parts[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out int v))
-                        nums.Add(v);
-                if (nums.Count > 0) plan = nums[0];
-                if (nums.Count > 1) serial = nums[1];
-                if (nums.Count > 2) axes = nums[2];
-                if (nums.Count > 3) tools = nums[3];
-            }
-            return new CapsResult{ NumAxes=axes, PlanBufferSize=plan, SerialBufferSize=serial, NumTools=tools };
-        }
-    }
-
-    // Minimal portable stand-ins for Grbl types, kept for compilation
-    public enum GrblSetting { ReportInches=13, SoftLimitsEnable=20, HardLimitsEnable=21, HomingEnable=22, HomingDirMask=23, HomingPulloff=27, TravelResolutionBase=100, MaxTravelBase=130 }
-    public enum grblHALSetting { PulseMicroseconds=0, JogStepDistance=53, JogSlowDistance=54, JogFastDistance=55, JogStepSpeed=50, JogSlowSpeed=51, JogFastSpeed=52, EnableLegacyRTCommands=39, TravelResolutionBase=100, MaxTravelBase=130 }
-    public static class Resources
-    {
-        public static string Path { get; set; } = "./";
-        public static string Locale { get; set; } = "en-US";
-        public static string IniName { get; set; } = "App.config";
-        public static bool IsLegacyController { get; set; } = false;
-    }
-    public class GrblSettingDetails : ViewModelBase { public int Id; public string Name=""; public string Value=""; }
+    // Legacy setting ids the ported engine still reads (travel settings base).
+    public enum GrblSetting { MaxTravelBase=130 }
     [Flags] public enum Signals : int { Off=0, LimitX=1<<0, LimitY=1<<1, LimitZ=1<<2, LimitA=1<<3, LimitB=1<<4, LimitC=1<<5, LimitU=1<<6, LimitV=1<<7, LimitW=1<<8, EStop=1<<9, Probe=1<<10, Reset=1<<11, SafetyDoor=1<<12, Hold=1<<13, CycleStart=1<<14, BlockDelete=1<<15, OptionalStop=1<<16, ProbeDisconnected=1<<17, MotorWarning=1<<18, MotorFault=1<<19 }
 }

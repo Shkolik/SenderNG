@@ -57,7 +57,6 @@ public sealed class HeightMapViewerModule : IModule, IHeightMap3DRenderer,
     public int Order => 51;
     public PanelHint Panel => PanelHint.Dialog;
     public bool IsVisibleByDefault => true;
-    public bool IsEnabledByDefault => true;
     public bool CanHide => true;
     public IReadOnlyList<HotKey> HotKeys => [];
 

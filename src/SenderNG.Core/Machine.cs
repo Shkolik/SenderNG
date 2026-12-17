@@ -135,7 +135,7 @@ namespace CNC.Core
             // F, S and T have always been zero here, and did not get there by
             // parsing anything: the IsActive lookup this used to consult was a stub
             // that always returned null, and the parser-state Tool word was never
-            // assigned, so it only ever held GrblConstants.NO_TOOL. The
+            // assigned, so it only ever held the default unknown tool. The
             // double.Parse/int.Parse that used to sit behind those checks were
             // unreachable, so they have been dropped rather than guarded. Whoever
             // fills in the parser state has to read the F, S and T words here for

@@ -1071,8 +1071,6 @@ namespace CNC.GCode
                                 break;
 
                             case 'S':
-                                if (GrblInfo.LightBurnCluster && block.Contains(':'))
-                                    pos = block.Length; // Skip rest of the block assuming there are no other commands present
                                 gcValues.S = value;
                                 wordFlag = WordFlags.S;
                                 break;

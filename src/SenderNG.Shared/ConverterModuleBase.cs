@@ -66,7 +66,6 @@ public abstract class ConverterModuleBase : IModule, IModuleSettingsProvider, IL
     /// <summary>No UI at all — these are open-flow plugins, not panels.</summary>
     public PanelHint Panel => PanelHint.None;
     public bool IsVisibleByDefault => false;
-    public bool IsEnabledByDefault => true;
     public bool CanHide => false;
     public IReadOnlyList<HotKey> HotKeys { get; } = [];
 
