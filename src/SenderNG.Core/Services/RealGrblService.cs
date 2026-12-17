@@ -254,6 +254,7 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         // Fresh session: never carry the previous board's capabilities into a new
         // handshake (a silent target would otherwise look like the old controller).
         Capabilities = ControllerCapabilities.Unknown;
+        ClearPositionsKnown();
         ConnectionChanged?.Invoke(this, EventArgs.Empty);
 
         // Capture the session in a local before handing it to the pool: the
@@ -1674,6 +1675,7 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             SpindleOvr = src.SpindleOvr,
             ProbeSuccess = src.ProbeSuccess,
             IsHomed = src.IsHomed,
+            PositionsKnown = src.PositionsKnown,
         };
         Array.Copy(src.Positions, copy.Positions, Math.Min(src.Positions.Length, copy.Positions.Length));
         copy.MachinePositions = src.MachinePositions is null
@@ -1689,6 +1691,18 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         copy.SdStreamFile = src.SdStreamFile;
         copy.SdStreamProgress = src.SdStreamProgress;
         return copy;
+    }
+
+    /// <summary>Session boundary: the previous controller's WPos is not evidence of
+    /// where this session's tool is. The position values are left for the DRO's
+    /// last-readout display; only the "known" flag is cleared.</summary>
+    private void ClearPositionsKnown()
+    {
+        if (!_subject.Value.PositionsKnown)
+            return;
+        var cleared = CloneOf(_subject.Value);
+        cleared.PositionsKnown = false;
+        _subject.OnNext(cleared);
     }
 
     public void Disconnect()
@@ -1743,6 +1757,7 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             // advertising grblHAL features (that would leave grblHAL-only controls
             // visible on the next, different controller).
             Capabilities = ControllerCapabilities.Unknown;
+            ClearPositionsKnown();
             CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
             ConnectionChanged?.Invoke(this, EventArgs.Empty);
             try

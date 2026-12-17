@@ -63,6 +63,7 @@ namespace CNC.Core
         private bool translate;
         private RunAction action;
         private double retractPosition = double.NaN;
+        private double[]? workStartPosition;
 
         public GCodeEmulator(bool translate = false) : base()
         {
@@ -74,9 +75,40 @@ namespace CNC.Core
             action.Start = pos;
         }
 
+        /// <summary>Seed the emulator's work position (per controller-axis index, WPos
+        /// frame) for the following <see cref="Execute"/> walk. Unlike
+        /// <see cref="SetStartPosition"/>, which only writes the action's Start for the
+        /// curve transformer, this moves the emulator state itself — so an incremental
+        /// (<c>G91</c>) program or the untouched axes of the first absolute move start
+        /// from the controller's actual position. Re-applied after Reset().</summary>
+        public void SetWorkStartPosition(double[] positions)
+        {
+            workStartPosition = positions is { Length: > 0 } ? (double[])positions.Clone() : null;
+            if (workStartPosition is null)
+            {
+                for (var i = 0; i < 9; i++)
+                    machinePos[i] = 0d;
+                action.Start = new Point3D(0d, 0d, 0d);
+                action.End = action.Start;
+                return;
+            }
+            ApplyWorkStartPosition();
+        }
+
+        private void ApplyWorkStartPosition()
+        {
+            if (workStartPosition is null)
+                return;
+            for (var i = 0; i < workStartPosition.Length && i < 9; i++)
+                machinePos[i] = workStartPosition[i];
+            action.Start = machinePos.Point3D;
+            action.End = action.Start;
+        }
+
         public IEnumerable<RunAction> Execute(List<GCodeToken> Tokens)
         {
             Reset();
+            ApplyWorkStartPosition();
 
             foreach (GCodeToken token in Tokens)
             {
@@ -143,13 +175,44 @@ namespace CNC.Core
                                 csys = coordinateSystem;
                             else
                                 csys = coordinateSystems.FirstOrDefault(x => x.Code == gcsys.Code);
-                            if (csys is not null)
+                            if (csys is not null && gcsys.L == 20)
+                            {
+                                // L20 sets the offset so the CURRENT position reads the
+                                // given coordinates. Update the active work position
+                                // too: datums the seeded walk must continue from.
+                                var active = ReferenceEquals(csys, coordinateSystem);
                                 foreach (int i in gcsys.AxisFlags.ToIndices())
                                 {
-                                    csys.Values[i] = gcsys.Values[i];
-                                    if (gcsys.P == 0)
-                                        offsets[i] = csys.Values[i];
+                                    var newOffset = machinePos[i] + offsets[i] - gcsys.Values[i];
+                                    csys.Values[i] = newOffset;
+                                    if (active)
+                                    {
+                                        offsets[i] = newOffset;
+                                        machinePos[i] = gcsys.Values[i];
+                                    }
                                 }
+                            }
+                            else if (csys is not null)
+                            {
+                                var active = ReferenceEquals(csys, coordinateSystem);
+                                foreach (int i in gcsys.AxisFlags.ToIndices())
+                                {
+                                    var oldOffset = active ? offsets[i] : csys.Values[i];
+                                    csys.Values[i] = gcsys.Values[i];
+                                    if (active)
+                                    {
+                                        offsets[i] = csys.Values[i];
+                                        machinePos[i] += oldOffset - csys.Values[i];
+                                    }
+                                }
+                            }
+                            else if (gcsys.L == 20 && gcsys.P == 0)
+                            {
+                                // No seeded coordinate table: the active frame has no
+                                // offset of its own, so the given value is the new WPos.
+                                foreach (int i in gcsys.AxisFlags.ToIndices())
+                                    machinePos[i] = gcsys.Values[i];
+                            }
                         }
                         break;
 
@@ -596,9 +659,15 @@ namespace CNC.Core
                     case Commands.G92:
                         {
                             var cs = (GCCoordinateSystem)token;
-                            if (g92 is not null)
-                                foreach (int i in cs.AxisFlags.ToIndices())
-                                    origin[i] = g92.Values[i] = cs.Values[i];
+                            foreach (int i in cs.AxisFlags.ToIndices())
+                            {
+                                origin[i] = cs.Values[i];
+                                if (g92 is not null)
+                                    g92.Values[i] = cs.Values[i];
+                                // G92 makes the current physical position read the
+                                // given work coordinate (G92 X0 zeroes WPos).
+                                machinePos[i] = cs.Values[i];
+                            }
                         }
                         break;
 

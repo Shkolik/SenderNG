@@ -125,6 +125,7 @@ public class DemoGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         _subject = new BehaviorSubject<MachineState>(new MachineState(demoAxes)
         {
             OptionalSignals = ControllerCapabilities.Full.OptionalSignals,
+            PositionsKnown = true,
         });
         _capabilities = ControllerCapabilities.Full with { NumAxes = demoAxes };
         ResizeWorkParameters(demoAxes);
@@ -212,6 +213,7 @@ public class DemoGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             _subject.OnNext(new MachineState(clamped)
             {
                 OptionalSignals = ControllerCapabilities.Full.OptionalSignals,
+                PositionsKnown = true,
             });
         }
     }

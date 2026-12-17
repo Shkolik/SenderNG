@@ -82,13 +82,20 @@ public static class ToolpathBuilder
 
     /// <summary>Flatten the token stream into toolpath segments. The input tokens
     /// are never mutated; the returned list is a fresh, caller-owned snapshot.</summary>
-    public static IReadOnlyList<ToolpathSegment> Build(IReadOnlyList<GCodeToken> tokens)
+    /// <param name="startPosition">The controller's current work position (WPos, per
+    /// controller-axis index) where the walk starts; the first motion's <c>From</c> is
+    /// this point and relative moves accumulate from it. Null or empty keeps the
+    /// legacy origin start (coordinates unknown / disconnected fallback).</param>
+    public static IReadOnlyList<ToolpathSegment> Build(IReadOnlyList<GCodeToken> tokens,
+        double[]? startPosition = null)
     {
         var segments = new List<ToolpathSegment>();
         if (tokens.Count == 0)
             return segments;
 
         var emu = new GCodeEmulator(true);
+        if (startPosition is not null)
+            emu.SetWorkStartPosition(startPosition);
         var from = Snapshot(emu);
 
         // Execute takes the concrete List<T> the parser produces; the public
@@ -97,7 +104,6 @@ public static class ToolpathBuilder
         {
             var to = Snapshot(emu);
             var line = cmd.Token.LineNumber;
-            var incremental = emu.DistanceMode == DistanceMode.Incremental;
 
             switch (cmd.Token)
             {
@@ -107,24 +113,26 @@ public static class ToolpathBuilder
                     break;
 
                 case GCArc arc:
-                    // GeneratePoints MUTATES the start array it is given (it walks
-                    // the arc through it) — pass a fresh copy of the true start
-                    // (the same rule the ArcsToLines pre-pass follows).
-                    var arcStart = new[] { cmd.Start.X, cmd.Start.Y, cmd.Start.Z };
+                    // GeneratePoints mutates its start array and caches the centre/end
+                    // inside the token. Build a throw-away arc with this walk's true
+                    // absolute endpoint (from the emulator snapshot — token XYZ words
+                    // are raw block values, zero for omitted axes) and the true start;
+                    // no cache from an earlier Build with another seed can leak in.
                     AddPolyline(segments, from, to,
-                        arc.GeneratePoints(emu.Plane, arcStart, CurveTolerance, incremental), line);
+                        ArcAt(arc, to).GeneratePoints(emu.Plane,
+                            new[] { from[0], from[1], from[2] }, CurveTolerance, isRelative: false), line);
                     break;
 
                 case GCCubicSpline cubic:
                     AddPolyline(segments, from, to,
-                        GCodeTransformers.SplinePoints(cubic,
-                            new[] { cmd.Start.X, cmd.Start.Y, cmd.Start.Z }, CurveTolerance, incremental), line);
+                        CubicAt(cubic, to).GeneratePoints(
+                            new[] { from[0], from[1], from[2] }, CurveTolerance), line);
                     break;
 
                 case GCQuadraticSpline quad:
                     AddPolyline(segments, from, to,
-                        GCodeTransformers.SplinePoints(quad,
-                            new[] { cmd.Start.X, cmd.Start.Y, cmd.Start.Z }, CurveTolerance, incremental), line);
+                        QuadraticAt(quad, to).GeneratePoints(
+                            new[] { from[0], from[1], from[2] }, CurveTolerance), line);
                     break;
             }
 
@@ -188,4 +196,17 @@ public static class ToolpathBuilder
             cur = next;
         }
     }
+
+    /// <summary>A fresh arc token whose endpoint is the walk's absolute snapshot —
+    /// raw block values leave omitted axes at zero and GeneratePoints caches its
+    /// centre/end inside the token (poisoning a later Build with another seed).</summary>
+    private static GCArc ArcAt(GCArc arc, double[] end) =>
+        new(arc.Command, arc.LineNumber, end, arc.AxisFlags, arc.IJKvalues, arc.IjkFlags,
+            arc.R, arc.P, arc.IJKMode);
+
+    private static GCCubicSpline CubicAt(GCCubicSpline spline, double[] end) =>
+        new(spline.Command, spline.LineNumber, end, spline.AxisFlags, spline.IJPQKvalues);
+
+    private static GCQuadraticSpline QuadraticAt(GCQuadraticSpline spline, double[] end) =>
+        new(spline.Command, spline.LineNumber, end, spline.AxisFlags, spline.IJvalues);
 }

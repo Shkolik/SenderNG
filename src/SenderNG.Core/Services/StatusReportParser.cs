@@ -178,15 +178,13 @@ public static class StatusReportParser
         {
             if (field.StartsWith("WPos:", StringComparison.Ordinal))
             {
-                SetPositions(state.Positions, field[5..]);
-                sawWPos = true;
+                sawWPos = SetPositions(state.Positions, field[5..]);
             }
             else if (field.StartsWith("MPos:", StringComparison.Ordinal))
             {
                 if (state.MachinePositions is null || state.MachinePositions.Length != state.Positions.Length)
                     state.MachinePositions = new double[state.Positions.Length];
-                SetPositions(state.MachinePositions, field[5..]);
-                sawMPos = true;
+                sawMPos = SetPositions(state.MachinePositions, field[5..]);
             }
             else if (field.StartsWith("WCO:", StringComparison.Ordinal))
             {
@@ -275,6 +273,9 @@ public static class StatusReportParser
             DeriveFrom(state.MachinePositions, state.Positions, state.WorkOffsets, subtractOffsets: false);
         }
 
+        if (sawWPos || sawMPos)
+            state.PositionsKnown = true;
+
         return true;
     }
 
@@ -319,14 +320,23 @@ public static class StatusReportParser
                 : source[i];
     }
 
-    private static void SetPositions(double[] target, string csv)
+    /// <summary>Parses a position field into a full vector. Returns false (and leaves
+    /// the target untouched) when the field is empty, short or has a non-number:
+    /// a malformed report must not turn the initial zeros into "known" coordinates.</summary>
+    private static bool SetPositions(double[] target, string csv)
     {
         var pos = csv.Split(',');
-        for (var i = 0; i < pos.Length && i < target.Length; i++)
+        if (pos.Length < target.Length)
+            return false;
+        var parsed = new double[target.Length];
+        for (var i = 0; i < target.Length; i++)
         {
-            if (double.TryParse(pos[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
-                target[i] = value;
+            if (!double.TryParse(pos[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+                return false;
+            parsed[i] = value;
         }
+        Array.Copy(parsed, target, target.Length);
+        return true;
     }
 
     /// <summary>

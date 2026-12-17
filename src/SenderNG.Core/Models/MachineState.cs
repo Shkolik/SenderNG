@@ -54,6 +54,13 @@ public class MachineState
 
     public double[] Positions { get; set; } = new double[3];
 
+    /// <summary>True once a status report carrying a position field (<c>WPos:</c> or
+    /// <c>MPos:</c>) has been parsed. <see cref="Positions"/> starts at zeros, so
+    /// without this flag "all zero" and "not reported yet" are indistinguishable
+    /// (the proxies replay that zero state before the first report). Demo reports
+    /// positions from construction.</summary>
+    public bool PositionsKnown { get; set; }
+
     // Machine coordinates (MPos:) — independent of work offsets. A status report
     // carries exactly ONE position field (WPos: or MPos:, chosen by $10 bit 0), so
     // the parser fills whichever one was not reported by deriving it from WCO.

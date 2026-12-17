@@ -49,6 +49,43 @@ public class StatusReportParserTests
     }
 
     [Fact]
+    public void Positions_are_unknown_until_a_report_carries_one()
+    {
+        var state = new MachineState(3);
+        Assert.False(state.PositionsKnown);
+
+        Assert.True(StatusReportParser.Parse("<Idle|FS:0,0>", state));
+        Assert.False(state.PositionsKnown);
+
+        Assert.True(StatusReportParser.Parse("<Idle|WPos:1,2,3>", state));
+        Assert.True(state.PositionsKnown);
+    }
+
+    [Theory]
+    [InlineData("<Idle|WPos:1,2,3>")]
+    [InlineData("<Idle|MPos:1,2,3>")]
+    public void Either_position_field_marks_the_position_known(string report)
+    {
+        var state = new MachineState(3);
+
+        Assert.True(StatusReportParser.Parse(report, state));
+        Assert.True(state.PositionsKnown);
+    }
+
+    [Theory]
+    [InlineData("<Idle|WPos:>")]
+    [InlineData("<Idle|WPos:foo,bar,baz>")]
+    [InlineData("<Idle|WPos:1,2>")]
+    public void Malformed_or_short_position_fields_do_not_mark_positions_known(string report)
+    {
+        var state = new MachineState(3);
+
+        Assert.True(StatusReportParser.Parse(report, state));
+        Assert.False(state.PositionsKnown);
+        Assert.All(state.Positions, p => Assert.Equal(0, p));
+    }
+
+    [Fact]
     public void Alarm_status_keeps_the_code_and_exposes_it()
     {
         var state = new MachineState(3) { IsHomed = true };

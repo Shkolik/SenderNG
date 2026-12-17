@@ -166,6 +166,159 @@ public class ToolpathBuilderTests
     }
 
     [Fact]
+    public void Start_position_seeds_the_first_motion_and_untouched_axes()
+    {
+        var tokens = GCodeProgram.Parse("G0 X5 Y5\nG1 X15 Y5 F100").Tokens;
+
+        var segments = ToolpathBuilder.Build(tokens, [100, 50, 30]);
+
+        Assert.Equal(2, segments.Count);
+        Assert.Equal(100, segments[0].From[0]);
+        Assert.Equal(50, segments[0].From[1]);
+        Assert.Equal(30, segments[0].From[2]);
+        Assert.Equal(5, segments[0].To[0]);
+        Assert.Equal(5, segments[0].To[1]);
+        // An absolute move naming only X/Y leaves Z where it started.
+        Assert.Equal(30, segments[0].To[2]);
+        Assert.Equal(15, segments[1].To[0]);
+    }
+
+    [Fact]
+    public void Relative_moves_accumulate_from_the_start_position()
+    {
+        var tokens = GCodeProgram.Parse("G91\nG1 X5 F100\nG1 X5").Tokens;
+
+        var segments = ToolpathBuilder.Build(tokens, [100, 50, 30]);
+
+        Assert.Equal(2, segments.Count);
+        Assert.Equal(100, segments[0].From[0]);
+        Assert.Equal(105, segments[0].To[0]);
+        Assert.Equal(105, segments[1].From[0]);
+        Assert.Equal(110, segments[1].To[0]);
+        Assert.Equal(50, segments[0].From[1]);
+        Assert.Equal(30, segments[0].From[2]);
+    }
+
+    [Fact]
+    public void No_start_position_keeps_the_origin_fallback()
+    {
+        var segments = Build("G0 X5 Y5");
+
+        var first = Assert.Single(segments);
+        Assert.Equal(0, first.From[0]);
+        Assert.Equal(0, first.From[1]);
+        Assert.Equal(0, first.From[2]);
+    }
+
+    [Fact]
+    public void Seeded_arc_keeps_the_untouched_axis_and_full_circle_closes()
+    {
+        var tokens = GCodeProgram.Parse("G2 I10 J0 F100").Tokens;
+
+        var segments = ToolpathBuilder.Build(tokens, [100, 50, 30]);
+
+        Assert.True(segments.Count > 8, "a full circle must flatten to a chord chain");
+        Assert.Equal(100, segments[0].From[0]);
+        Assert.Equal(50, segments[0].From[1]);
+        Assert.Equal(30, segments[0].From[2]);
+        var last = segments[^1].To;
+        Assert.Equal(100, last[0], 6);
+        Assert.Equal(50, last[1], 6);
+        Assert.Equal(30, last[2], 6);
+        Assert.All(segments, s => Assert.Equal(30, s.To[2], 6));
+    }
+
+    [Fact]
+    public void Seeded_xz_arc_keeps_the_out_of_plane_axis()
+    {
+        var tokens = GCodeProgram.Parse("G18\nG2 X10 Z10 I10 K0 F100").Tokens;
+
+        var segments = ToolpathBuilder.Build(tokens, [100, 50, 30]);
+
+        Assert.NotEmpty(segments);
+        Assert.All(segments, s => Assert.Equal(50, s.To[1], 6));
+        Assert.Equal(10, segments[^1].To[0], 6);
+        Assert.Equal(10, segments[^1].To[2], 6);
+    }
+
+    [Fact]
+    public void Seeded_spline_uses_the_snapshot_end_not_raw_zero_words()
+    {
+        var tokens = GCodeProgram.Parse("G5 X10 Y0 I2 J5 P8 Q5 F100").Tokens;
+
+        var segments = ToolpathBuilder.Build(tokens, [100, 50, 30]);
+
+        Assert.NotEmpty(segments);
+        Assert.Equal(30, segments[0].From[2]);
+        Assert.All(segments, s => Assert.Equal(30, s.To[2], 6));
+        Assert.Equal(10, segments[^1].To[0], 6);
+        Assert.Equal(0, segments[^1].To[1], 6);
+    }
+
+    [Fact]
+    public void Repeated_builds_with_a_changed_seed_do_not_reuse_arc_or_spline_cache()
+    {
+        var arcTokens = GCodeProgram.Parse("G91\nG3 X10 Y0 I5 J0 F100").Tokens;
+        var first = ToolpathBuilder.Build(arcTokens, [0, 0, 0]);
+        var second = ToolpathBuilder.Build(arcTokens, [100, 50, 0]);
+        var fresh = ToolpathBuilder.Build(GCodeProgram.Parse("G91\nG3 X10 Y0 I5 J0 F100").Tokens, [100, 50, 0]);
+
+        Assert.Equal(24, first.Count);
+        Assert.Equal(fresh.Count, second.Count);
+        Assert.Equal(fresh[^1].To[0], second[^1].To[0], 6);
+        Assert.Equal(fresh[^1].To[1], second[^1].To[1], 6);
+        Assert.Equal(110, second[^1].To[0], 6);
+        Assert.Equal(50, second[^1].To[1], 6);
+
+        var splineTokens = GCodeProgram.Parse("G5 X10 Y0 I2 J5 P8 Q5 F100").Tokens;
+        _ = ToolpathBuilder.Build(splineTokens, [0, 0, 0]);
+        var seededAfter = ToolpathBuilder.Build(splineTokens, [100, 50, 30]);
+        var seededFresh = ToolpathBuilder.Build(GCodeProgram.Parse("G5 X10 Y0 I2 J5 P8 Q5 F100").Tokens, [100, 50, 30]);
+
+        Assert.Equal(seededFresh.Count, seededAfter.Count);
+        Assert.Equal(seededFresh[^1].To[0], seededAfter[^1].To[0], 6);
+        Assert.Equal(30, seededAfter[^1].To[2], 6);
+    }
+
+    [Fact]
+    public void G92_rebases_the_seeded_walk_to_the_new_work_zero()
+    {
+        var tokens = GCodeProgram.Parse("G92 X0 Y0\nG0 X10 Y10").Tokens;
+
+        var segment = Assert.Single(ToolpathBuilder.Build(tokens, [100, 50, 30]));
+
+        Assert.Equal(0, segment.From[0]);
+        Assert.Equal(0, segment.From[1]);
+        Assert.Equal(30, segment.From[2]);
+        Assert.Equal(10, segment.To[0]);
+        Assert.Equal(10, segment.To[1]);
+    }
+
+    [Fact]
+    public void G10_L20_rebases_the_seeded_walk_to_the_given_coordinates()
+    {
+        var previous = Machine.WorkParametersProvider;
+        try
+        {
+            // G10 is only emitted by the parser when the WCS table is seeded.
+            Machine.WorkParametersProvider = () => WorkParameters.CreateDefault(3);
+            var tokens = GCodeProgram.Parse("G10 L20 P0 X0 Y0\nG0 X10 Y10").Tokens;
+
+            var segment = Assert.Single(ToolpathBuilder.Build(tokens, [100, 50, 30]));
+
+            Assert.Equal(0, segment.From[0]);
+            Assert.Equal(0, segment.From[1]);
+            Assert.Equal(30, segment.From[2]);
+            Assert.Equal(10, segment.To[0]);
+            Assert.Equal(10, segment.To[1]);
+        }
+        finally
+        {
+            Machine.WorkParametersProvider = previous;
+        }
+    }
+
+    [Fact]
     public void Foam_machine_slices_second_carriage_from_Z_A_axes()
     {
         // A foam-style block: tower 1 rides X/Y, tower 2 rides Z/A. The slices

@@ -260,6 +260,25 @@ public class RealGrblServiceTests
     }
 
     [Fact]
+    public async Task PositionsKnown_survives_the_state_clone_and_clears_on_disconnect()
+    {
+        var transport = new FakeGrblTransport();
+        using var svc = new RealGrblService(transport);
+        MachineState? latest = null;
+        svc.State.Subscribe(s => latest = s);
+
+        await svc.ConnectAsync("fake");
+        Assert.False(latest!.PositionsKnown);
+
+        transport.Enqueue("<Idle|WPos:10,20,30>");
+        await WaitUntil(() => latest?.PositionsKnown == true);
+
+        svc.Disconnect();
+        Assert.False(svc.IsConnected);
+        Assert.False(latest!.PositionsKnown);
+    }
+
+    [Fact]
     public async Task Raw_alarm_message_sets_the_code_and_survives_plain_alarm_status_reports()
     {
         var transport = new FakeGrblTransport();
