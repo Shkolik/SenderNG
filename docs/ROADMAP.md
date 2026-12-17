@@ -143,12 +143,13 @@ set was checked for parity defaults before finalizing.
   (X/Y work plane plus a Z/A second plane), mills are XYZ cross-axis, and the
   model is resolved against the controller's `$I [AXS:]` letters. It drives the
   jog layout, limits presentation and the g-code plotter (see the landing note
-  below). What remains is the horizontal world-mapping convention.
+  below). The horizontal world-mapping convention is settled too (see the
+  resolved note below).
   **Studied together with the 2D/3D program view** (see
   `docs/iosender-gaps.md` P2): the coupling is real, so the axis-role
   **schema** is designed first as part of this item; the plotter then builds
   against that model and the config UI can follow later without blocking it.
-  Subsumes the axis-layout half of Foam CNC mode below. Research on how
+  Subsumes the axis-layout half of the old Foam CNC mode item. Research on how
   other senders (ioSender, UGS, LinuxCNC, Mach, Centroid, Masso, foam CAM
   tools) model this informed the design; V1 lean is
   named presets (Mill / Foam) with a per-axis role map underneath. The
@@ -187,16 +188,14 @@ set was checked for parity defaults before finalizing.
   The old positional axis-role surface (`AxisRoleKind`,
   `CarriagePlane`, `MachineType.Planes`, `PlaneAxisIndices`, `HasDepth`) is
   deleted, so there is exactly one source of truth.
-  **Known limitation — the horizontal convention (deferred, 2026-10-14):** the
-  3D views derive a plane's world axes from each axis's own direction — Width →
-  world X, Length → world Y, **Height → world Z**. Only `Height → Z` is physics
-  (a height is vertical by construction); the two horizontal assignments are
-  naming conventions. A machine whose plane horizontal runs along the *other*
-  horizontal axis, or any sideways / gantry-rotated frame, therefore cannot be
-  expressed and would need a per-machine override. The per-plotter
-  `Planes[].WorldAxes` table was the only escape hatch for that, and it was
-  removed deliberately — a view must not own the machine's layout. To be handled
-  in a later session.
+  **World mapping — resolved (2026-12-17):** the direction labels *are* the
+  machine→world mapping and are editable per axis, so any orthogonal
+  axis-aligned frame (sideways, rotated, vertical stack) is expressed by
+  choosing each axis's direction: Width → world X, Length → world Y,
+  Height → world Z. The resolver now rejects a plane that repeats a direction
+  (two axes would collapse onto one world axis); the same direction on parallel
+  foam planes is still valid. Only non-orthogonal/skewed or non-Cartesian
+  kinematics remain outside the model.
 - **Continuous jog** — hold-to-jog with continuous motion (ioSender's
   Continuous mode), feedrate selection, and stop-on-release (0x85
   JogCancel). Axis layout comes from the existing jog pad, later from
@@ -245,41 +244,29 @@ set was checked for parity defaults before finalizing.
   `ProgramTransform` is deleted), closing the documented G91/arc-Z,
   rotation-origin limits (origin picker included), and the "Determine X0,Y0
    for right-angled workpiece" corner extra.
-- **Icon & pictogram asset pass (SVG)** — a design deliverable. Three sets,
-  drawn by hand as SVG sources:
-  1. **Toolbar / run-control icons** — replace the hand-drawn inline `Path`
-     glyphs (Connect plug, Open folder, Save floppy, Close doc-X, cycle bar
-     Start/Hold/Stop/Rewind, Home/Unlock/Reset, flyout ✕) with one
-     consistent SVG set; the rendering side (shared resource dictionary of
-     `Path` geometries vs an SVG asset pipeline) is decided when the first
-     set lands.
-  2. **Machine-type pictograms** — small diagrams for the profile manager /
-     machine preset picker (Mill XYZ, Foam two-carriage XY | ZA, 2D
-     cutter/laser); Machine physical configuration presets (above) reuse
-     them in the machine list and the future plotter view headers.
-  3. **Probing selector visuals — DONE:** the probe direction / touch-off /
-     selection illustrations exist — letter-labeled corner/edge diagram with
-      red Z-contact markers (functionally equivalent to ioSender's pictograms).
-      No longer gates the Probing sign-off.
-- Foam CNC mode: foam-specific behavior beyond the layout is still limited —
-  profiles replaced the Mill/Foam mode switch; the per-profile machine type
-  drives the jog layout, plotter views and Outline sweep (schema: preset planes
-  + controller `[AXS:]` letters).
-  Continuous jog (hold-to-jog: velocity-based `$J=` + stop-on-release 0x85)
-  is implemented (2026-09-17).
+- **Icon & pictogram asset pass (SVG)** — rejected (2026-12-17): inline `Path`
+  glyphs are good enough; no SVG asset pipeline. The probe-direction visuals
+  already exist and stay.
+- **Foam CNC depth — closed (2026-12-17), nothing foam-specific is left.** The
+  per-profile machine type drives the jog layout, plotter views and Outline
+  sweep, and continuous hold-to-jog works across the carriage planes. The one
+  concrete gap was shared by every machine type: the plotter always began its
+  first move at the work origin. The toolpath is now seeded from the last
+  reported WPos at each geometry build and re-snapshotted at cycle start, then
+  frozen for the run (origin only when coordinates are unknown) — see
+  `ToolpathBuilder.Build`. The `foamcut` branch's remaining foam behaviour was
+  only the mode-driven jog layout / diagonal and synchronous jog, all landed.
 - **Camera** — deferred indefinitely: no planned in-app value. If ever
   wanted, it comes as a 3rd-party plugin; the old plan's libs
   (OpenCvSharp / DirectShow / V4L2 capture) live here in the decision tree
   only, not in the README.
-- **Module enabled state (`IModule.IsEnabledByDefault`)** — visibility is
-  already wired: `IsVisibleByDefault` feeds the profile's Modules map
-  (`MainViewModel.IsModuleVisible`) and the App Settings leaves. Enablement
-  is not — `IsEnabledByDefault` is declared on the SDK contract and
-  overridden by `ConverterModuleBase`, but nothing reads it, so a module can
-  be hidden but never switched off. Closing this item means deciding what
-  "disabled" means for an installed plugin (settings entry, load-time
-  gating, dependencies) and wiring it through. See `docs/plugin-development.md`
-  and `src/SenderNG.Core/Modules/IModule.cs`.
+- **Module enabled state — resolved (2026-12-17): visibility *is* enablement.**
+  `IsVisibleByDefault` plus the profile's Modules map is the one switch; the
+  unused `IModule.IsEnabledByDefault` contract member (and its two no-op
+  overrides) was removed. Runtime uninstall is a separate, larger feature —
+  loaded assemblies cannot be unloaded from the default `AssemblyLoadContext`,
+  so it would need collectible loading or a staged-removal/restart flow — not
+  an enable flag.
 
 > The full ioSender gap map lives in `docs/iosender-gaps.md`. The cycle-bar
 > realtime bytes, Home/Unlock/Reset bindings, the status read loop / `$I` handshake /
@@ -291,20 +278,18 @@ set was checked for parity defaults before finalizing.
 > still driven exclusively by the same realtime bytes, now sent once per state
 > transition instead of blindly per button press.
 >
-> Cross-cutting tech debt: `Grbl.cs` is 206 L vs upstream 3438 L (foamcut's full
-> `Grbl.cs` is 2535L) — `ParseCaps` + `[OPT:...]` field extraction ported; the
-> `AxisLetter`/`Position`/`CoordinateSystem`/`Tool` WPF `ViewModelBase`
-> leftovers are compile-only stubs kept so the ported engine files that
-> reference them still compile. The rest of the upstream stub surface (modal
-> state, poll timer, view model) was retired by the 2026-10-07 cleanup.
-> The real service uses the portable
+> Cross-cutting tech debt: `Grbl.cs` is 118 L (2026-12-17) vs upstream 3438 L
+> (foamcut's full `Grbl.cs` is 2535L) and now holds only the legacy types the
+> ported engine still references — `Position`/`CoordinateValues`/
+> `CoordinateSystem`/`Tool`, `Signals`, `GrblSetting.MaxTravelBase`, a few
+> `GrblConstants` and the `GrblInfo` facade over `GrblInfoState`. The 2026-12-17
+> cleanup removed the unreferenced stubs (`GrblStates`, `GrblState`,
+> `AxisLetter`, `CapsResult` + `Grbl.ParseCaps` and its tests, `grblHALSetting`,
+> `Resources`, `GrblSettingDetails`, the unused `GrblInfo` statics and the
+> never-set `LightBurnCluster` branch). The real service uses the portable
 > `ControllerCapabilities` + `WorkParameters` + `MachineState` model instead.
 > `GrblInfo` is a read-only facade over an injectable `GrblInfoState` instance
 > (resolved 2026-09-19 — no ambient write path remains).
-> **Planned P1 work:** retire the stubbed surface as features touch them
-> (a dedicated cleanup pass is queued after the P0 probing-plugin extraction,
-> which will force the surviving `Grbl` consumers to declare their Core deps
-> explicitly). Clean up as features touch them.
 >
 > Status bar / MDI / Cutting widget updates: the status bar is ioSender's exact
 > four-slot layout (Blocks | Message | RunTime | JogStep) in fixed-width slots, so

@@ -4,11 +4,12 @@
 > contract. The agreed fixes — generic SDK/module naming (`SenderNG.Modules.Common`,
 > `SenderNG.Modules.*`), an SDK that is generic and shares **no UI**
 > (converter-specific code lives in an internal, non-shipped `SenderNG.Shared`
-> linked-source folder), the extended `IModule` surface (`IsEnabledByDefault`,
-> `PanelHint.Dialog`/`None`), optional `IPluginInfo` metadata (About screen),
+> linked-source folder), the extended `IModule` surface
+> (`PanelHint.Dialog`/`None`), optional `IPluginInfo` metadata (About screen),
 > core-owned error surfacing via `IErrorReporter` (`Error`/`Status`) and the
 > `Id`-collision rule (first wins) — are implemented; statuses tracked in §8.
-> The enabled/visible overhaul is out of scope and tracked in the ROADMAP.
+> Visibility is the one enablement switch: a module hidden in the active profile
+> is disabled. Runtime uninstall/assembly unloading is out of scope.
 
 ## 1. What a plugin is
 
@@ -54,7 +55,6 @@ public interface IModule
     string Description { get; }           // one-liner for App Settings
     int Order { get; }                    // sort order
     PanelHint Panel { get; }              // Left/Center/Right/Flyout/Menu/Bottom/Dialog/None
-    bool IsEnabledByDefault { get; }
     bool IsVisibleByDefault { get; }
     bool CanHide { get; }
     IReadOnlyList<HotKey> HotKeys { get; }
@@ -295,7 +295,6 @@ public class GerberModule : IModule, IGCodeFileHandler, IModuleSettingsProvider,
     // Converter plugins have no UI: they are open-flow handlers, not panels.
     public PanelHint Panel => PanelHint.None;
     public bool IsVisibleByDefault => false;
-    public bool IsEnabledByDefault => true;
     public bool CanHide => false;
     public IReadOnlyList<HotKey> HotKeys { get; } = [];
     public void RegisterServices(IServiceCollection services) { }
@@ -402,9 +401,11 @@ The panel contract is not Flyout-only: `PanelHint` also offers `Dialog` (the
 module's UI opens as a dialog — wizards like stepper calibration) and `None`
 (no UI at all, e.g. converter plugins). Modules declare whether they start
 visible (`IsVisibleByDefault`) and whether they can be hidden (`CanHide`); App
-Settings lets users show/hide a module. Enablement (`IsEnabledByDefault`) is
-declared on the contract but not read yet — what "disabled" gates exactly is
-the enabled/visible overhaul tracked in the ROADMAP.
+Settings lets users show/hide a module; visibility is the one enablement switch.
+A hidden module is disabled (its panel, hotkeys and dialog entries stop being
+reachable). Its DLL is still loaded for the process lifetime — runtime uninstall
+is not supported (loaded assemblies cannot be unloaded from the default load
+context); remove the DLL and its folder while the app is closed to uninstall it.
 
 ### 6.1 Reference plugin: probing
 
@@ -504,7 +505,7 @@ Test the module class directly — no host needed.
 
 | Piece | Interface / type | Where | Status |
 | --- | --- | --- | --- |
-| Module contract | `IModule` (incl. `IsEnabledByDefault`, `PanelHint.Dialog`/`None`) | SenderNG.Core | implemented |
+| Module contract | `IModule` (incl. `PanelHint.Dialog`/`None`) | SenderNG.Core | implemented |
 | Settings leaf | `IModuleSettingsProvider` | SenderNG.Core | implemented |
 | Locale catalog | `ILocalizedModule` + `Modules/<id>/Locale` | SenderNG.Core / host | implemented |
 | Converter dispatch | `IGCodeFileHandler` | SenderNG.Core | implemented |
@@ -526,6 +527,6 @@ optional with About-screen surfacing (§3.2); error surfacing = Core
 module by id — §3.4); `Id` collisions = first wins, second rejected at
 discovery (§3.1); `SenderNG.Shared` = linked-source folder, not shipped (§5).
 
-The **enabled vs. visible** question (semantics of `IsEnabledByDefault`, what
-"disabled" gates, where it persists) was deliberately left out of the SDK
-scope — tracked as a deferred overhaul in `docs/ROADMAP.md`.
+The **enabled vs. visible** question was resolved (2026-12-17): visibility *is*
+enablement, and the unconsumed `IsEnabledByDefault` contract member was removed.
+Runtime uninstall remains out of scope (see `docs/ROADMAP.md`).

@@ -338,19 +338,44 @@ Many already exist; the gaps are listed per widget.
       start position is captured; post lines only after the probe program
       succeeds (a failed pre/probe skips cleanup). A hidden/absent Macro module
       hides the selectors and runs nothing.
-- [ ] **Multi-probe selector** (`cbxProbe`) — physical probe vs toolsetter
-      (tool table entry), drives which probe the generated program uses.
-- [ ] **Probe fixture @ G59.3** — **not implemented; control hidden.** The
-      fixture workflow needs the G59.3 origin and a safe machine-Z approach wired
-      into `RunToolLengthAsync` (`BuildToolLength` currently defaults the origin
-      to `(0,0,0)` and uses `fixtureZ + Depth` as the approach Z instead of
-      ioSender's clamp to the home Z). G59.3 is grblHAL-only — classic grbl 1.1
-      has G54–G59 only — so the feature can never work on classic boards. The
-      `ProbeFixture` VM state and `BuildToolLength(probeFixture: true)` generator
-      are retained for the future implementation and are covered by
-      `ProbeProgramBuilderTests`; the checkbox was removed from the panel until
-      the origin, home-Z clamp and post-probe offset semantics are implemented
-      and validated on a grblHAL board.
+- [ ] **Multi-probe selector** (`cbxProbe`) — **researched 2026-12-17, deferred
+      (low value).** Recent grblHAL (builds ~2025-05 onward) exposes additional
+      probes via a `PROBES=<bits>` entry in `[NEWOPT:...]` (`1` = primary,
+      `2` = toolsetter, `4` = secondary probe). Selecting one sends the built-in
+      `G65 P5 Q<id>`
+      macro, switching the firmware's active probe input (or a relay output via
+      the `Plugins_misc` probe-relay plugin, settings `$678`/`$679`); it needs
+      free auxiliary inputs/relay wiring on the board. This is firmware probe
+      routing, not a software preset: SenderNG's probing profiles only hold
+      parameter values (diameters, heights, feeds, distances) and cannot change
+      which physical input `G38`/probe status reads, so the two do not overlap.
+      The selector is hidden/useful only when the controller advertises more
+      than one probe. The bench T41U5XBB could be flashed with such firmware,
+      but there is little value while all probes are NO and wired in parallel
+      on one input; revisit when mixed NO/NC probes or a toolsetter need
+      switching. Outline for later: parse `PROBES` into
+      `ControllerCapabilities`, list the probes, send `G65P5Q<id>` when idle,
+      mirror the selector in Work Parameters, hide it when ≤ 1 probe.
+- [ ] **Probe fixture @ G59.3** — **not implemented; control hidden; deferred
+      2026-12-17 in favour of grblHAL's native `$341` tool-change probing.**
+      G59.3 is grblHAL-only — classic grbl 1.1 has G54–G59 only — so this can
+      never work on classic boards. ioSender's checkbox is sender-generated
+      G-code, not a firmware command: home Z, rapid to the G59.3 origin
+      (X/Y, then Z clamped to home Z), probe Z, then post-process the tool
+      length offset from the reported offsets and return. SenderNG currently
+      refuses the fixture path in `RunToolLengthAsync` before it reaches the
+      builder. The `ProbeFixture` VM state and the
+      `BuildToolLength(probeFixture: true)` branch already accept the G59.3
+      origin/home-Z inputs and apply the home-Z clamp
+      (`ProbeProgramBuilderTests` covers only the builder); what is missing is
+      the VM/runner wiring, including the post-probe TLO/return semantics. But
+      grblHAL now has its own G59.3 toolsetter workflow — `$341` tool-change
+      modes 2/3 (manual change at G59.3 / probe toolsetter at G59.3), probing
+      distance/rates `$342`–`$345`, tool-change options `$346`, and recent releases
+      record whether the tool reference was probed at G59.3 — so if this is revived, align
+      with the native grblHAL tool-change protocol rather than copying
+      ioSender's script. Bench validation would need grblHAL with G59.3
+      configured and the machine homed.
 - [x] **Preview of generated probe program** before running — every probing
       tool panel has a "Show preview" checkbox + read-only textbox (ioSender
       layout); regenerates live on input changes (2026-09-05).
@@ -382,7 +407,22 @@ Many already exist; the gaps are listed per widget.
 Explicitly deferred per `docs/ROADMAP.md`. Tick when deliberately started.
 
 - [ ] **Lathe wizards** (`CNC Controls Lathe`).
-- [ ] **DragKnife** (`CNC Controls Dragknife`) — transform + config.
+- [ ] **DragKnife** (`CNC Controls Dragknife`) — **researched 2026-12-17,
+      deferred.** It is a File → Transform item in ioSender ("Add drag knife
+      moves"), registered as an `IGCodeTransformer` and implemented in
+      `DragknifeViewModel`; no firmware or controller feature is involved, and
+      the scope is transformer-sized (comparable to HPGL/ArcsToLines). It
+      emulates the program, collects contiguous `G1` XY runs into polylines,
+      offsets each by `KnifeTipOffset` (default 1.5 mm), inserts a G2/G3 swivel
+      arc at each direction change over `SwivelAngle` (20°) when the segment is
+      at least `DentLength` (0.02 mm), plunges Z to `CutDepth` (−1 mm) at the
+      start and retracts at the end, and passes `G0` and other tokens through;
+      initial blade direction is assumed +X. Caveats in the upstream v0.45
+      code: `G2/G3` tokens are passed through untouched (not offset or
+      swivelled), Z words on `G1` are discarded, the retract fields exposed in
+      the dialog are dead, and a trailing `G1` polyline is not flushed at the
+      end of the loop. Worth doing later as a tested token-level transform
+      plugin, not by blind port.
 - [x] **Converters** (`CNC Converters`) — Excellon / HPGL import. **LANDED
   (2026-09-04):** module plugins — one DLL per converter discovered via the
   `Modules/` directory scan, each with its own App Settings leaf, locale
@@ -435,8 +475,13 @@ Explicitly deferred per `docs/ROADMAP.md`. Tick when deliberately started.
 
 ## Cross-cutting tech debt (architecture §8)
 
-- [ ] **`Grbl.cs` stubs** — 206 lines vs upstream 3438; caps parsing ported,
-      rest compile-only stubs. Clean up as features touch them.
+- [x] **`Grbl.cs` stubs** — resolved 2026-12-17: the unreferenced stubs and
+      dead `GrblInfo` statics were removed (118 lines remain), leaving only the
+      legacy types the ported engine still references (`Position`,
+      `CoordinateValues`, `CoordinateSystem`, `Tool`, `Signals`,
+      `GrblSetting.MaxTravelBase`, a few `GrblConstants`, and the `GrblInfo`
+      facade over `GrblInfoState`). `ParseCaps` was already superseded by
+      `ControllerInfoParser`; its dead `GrblCapsTests` went with it.
 - [x] **`GrblInfo` static state** — resolved 2026-09-19: became a read-only
       facade over an injectable `GrblInfoState` (`GrblInfo.Current` bound to the
       DI singleton in HostSetup); no ambient write path remains, and test

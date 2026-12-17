@@ -150,7 +150,7 @@ Limitations:
 
 - TCP is a raw socket carrying the grbl line protocol (default port 23). WebSocket requires the controller's WebSocket service (grblHAL boards compiled without the TCP service).
 - The app shows as many axes as the firmware reports; producing multi-axis G-code is CAM's scope.
-- Machine kinematics are profile-declared: each profile declares its planes and axis roles (linear/rotary, direction, sign, optional CAM alias) and the app resolves them against the controller's reported `[AXS:]` letters for the jog layout, plotter, outline and DRO. Limits: the 3D world mapping assumes Width → X, Length → Y, Height → Z, so a sideways or gantry-rotated frame cannot be expressed yet; a controller with remapped letters is unit-tested only, not bench-verified; a rotary axis's pivot is stored but not yet used by a view.
+- Machine kinematics are profile-declared: each profile declares its planes and axis roles (linear/rotary, direction, sign, optional CAM alias) and the app resolves them against the controller's reported `[AXS:]` letters for the jog layout, plotter, outline and DRO. Each axis's direction label is also its world-axis mapping (Width → X, Length → Y, Height → Z) and is editable per axis, so sideways or rotated axis-aligned frames are expressed by relabelling; a plane repeating a direction is flagged. Limits: a controller with remapped letters is unit-tested only, not bench-verified; a rotary axis's pivot is stored but not yet used by a view.
 - Camera support is deferred indefinitely (if ever, as a 3rd-party plugin).
 - The Plot 3D tab ships on every platform but is hidden by default; on ARM64 it renders via Mesa.
 
