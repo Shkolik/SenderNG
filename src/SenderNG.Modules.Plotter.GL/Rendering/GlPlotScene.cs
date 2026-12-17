@@ -862,12 +862,12 @@ internal sealed unsafe class GlPlotScene : IPlotScene
         MaybeRebuildChrome();
     }
 
-    /// <summary>Bounding metrics of the live content. The layers' staged
-    /// extents win, so a loaded program reframes onto the toolpath; with none
-    /// — the empty state — this is the not-found envelope (min/max ±25), the
-    /// default box the presets frame until geometry lands. Camera AND chrome
-    /// read these same metrics: the old grid-bounds fallback here is what
-    /// aimed the empty camera at the corner grid's center, (30, 30, −25).</summary>
+    /// <summary>Bounding metrics of the live content. The layers' staged extents
+    /// are unioned with the origin, matching <c>PlotterPlaneMapper.TryJobExtent</c>
+    /// / <c>TryWorldFootprint</c>: a seeded start away from machine zero still frames
+    /// the work origin, and camera AND chrome read these same metrics. With no
+    /// content this is the not-found envelope (min/max ±25), the default box the
+    /// presets frame until geometry lands.</summary>
     private (Vector3 Center, float Radius, Vector3 Span) ContentMetrics()
     {
         Vector3 min, max;
@@ -887,8 +887,9 @@ internal sealed unsafe class GlPlotScene : IPlotScene
         return (center, radius, span);
     }
 
-    /// <summary>Union of every live layer's staged extents — false when no
-    /// layer has content yet (empty layer, or none created).</summary>
+    /// <summary>Union of every live layer's staged extents plus the origin, so
+    /// the camera, envelope and grid agree with the 2D extent planner; false when
+    /// no layer has content yet (empty layer, or none created).</summary>
     private bool TryGetLayerBounds(out Vector3 min, out Vector3 max)
     {
         min = default;
@@ -903,6 +904,11 @@ internal sealed unsafe class GlPlotScene : IPlotScene
             min = found ? Vector3.Min(min, layerLo) : layerLo;
             max = found ? Vector3.Max(max, layerHi) : layerHi;
             found = true;
+        }
+        if (found)
+        {
+            min = Vector3.Min(min, Vector3.Zero);
+            max = Vector3.Max(max, Vector3.Zero);
         }
         return found;
     }
@@ -1414,10 +1420,10 @@ internal sealed unsafe class GlPlotScene : IPlotScene
     }
 
     /// <summary>Provision grid, axes and envelope from the shared
-    /// <c>ContentMetrics</c> (camera and chrome agree), with the plane count
-    /// taken from the live carriage planes: one plane
-    /// (mill) gets the origin-corner table from machine (0,0), two or more
-    /// (foam) the envelope-centered one. Re-runs whenever
+    /// <c>ContentMetrics</c> (camera and chrome agree; the bounds include the
+    /// origin), with the plane count taken from the live carriage planes: one
+    /// plane (mill) gets the origin-corner table from machine (0,0), two or
+    /// more (foam) the envelope-centered one. Re-runs whenever
     /// <see cref="MaybeRebuildChrome"/> sees the bounds move.</summary>
     private void BuildAutoChrome()
     {
@@ -1430,7 +1436,7 @@ internal sealed unsafe class GlPlotScene : IPlotScene
             center.X + hx, center.Y + hy, center.Z + hz);
         var major = NiceStep(Math.Max(radius * 0.25, 1));
         // One plane (mill) = origin-corner table from machine (0,0); two or
-        // more (foam) = grid pinned to the model's envelope in the grid plane,
+        // more (foam) = grid pinned to the model's envelope (origin included) in the grid plane,
         // the plane count coming from the live carriage planes. The normal
         // offset follows the driving axis's sign: the grid sits past the
         // content's low end normally, past its high end for an inverted axis.
@@ -1444,10 +1450,11 @@ internal sealed unsafe class GlPlotScene : IPlotScene
         _chromeMetrics = (center, span, _liveLayers.Count, true);
     }
 
-    /// <summary>Auto-chrome grid bounds: single-plane (mill)
-    /// plots start at machine (0,0) and run 20% past the model's positive
-    /// extent; multi-plane (foam) plots pin to the model's envelope — both in
-    /// the machine's grid plane (<paramref name="normalAxis"/>),
+    /// <summary>Auto-chrome grid bounds with the origin unioned into the span, like
+    /// the 2D extent planner. A single-plane (mill) table starts at machine (0,0)
+    /// and runs 20% past the content on whichever side of zero it lies; a
+    /// multi-plane (foam) grid pins to the origin-unioned envelope — both in the
+    /// machine's grid plane (<paramref name="normalAxis"/>),
     /// <paramref name="endOnNormal"/> being the content end that plane clears.</summary>
     internal static BoundingBox AutoGridBounds(
         in Vector3 center, in Vector3 span, int planeCount, int normalAxis, float endOnNormal)
@@ -1459,21 +1466,28 @@ internal sealed unsafe class GlPlotScene : IPlotScene
         Span<float> hi = stackalloc float[3];
         lo[normalAxis] = endOnNormal;
         hi[normalAxis] = endOnNormal;
+        // Union the origin into the requested box, then put the table back on
+        // the unioned extent: callers pass ContentMetrics, but doing it here too
+        // keeps the rule true for direct callers and for content left of zero.
+        var hu = Math.Max(span[uAxis], 1f) * 0.5f;
+        var hv = Math.Max(span[vAxis], 1f) * 0.5f;
+        var uLo = Math.Min(center[uAxis] - hu, 0f);
+        var uHi = Math.Max(center[uAxis] + hu, 0f);
+        var vLo = Math.Min(center[vAxis] - hv, 0f);
+        var vHi = Math.Max(center[vAxis] + hv, 0f);
         if (planeCount > 1)
         {
-            var hu = Math.Max(span[uAxis], 1f) * 0.5f;
-            var hv = Math.Max(span[vAxis], 1f) * 0.5f;
-            lo[uAxis] = center[uAxis] - hu;
-            hi[uAxis] = center[uAxis] + hu;
-            lo[vAxis] = center[vAxis] - hv;
-            hi[vAxis] = center[vAxis] + hv;
+            lo[uAxis] = uLo;
+            hi[uAxis] = uHi;
+            lo[vAxis] = vLo;
+            hi[vAxis] = vHi;
         }
         else
         {
-            lo[uAxis] = 0f;
-            hi[uAxis] = Math.Max(span[uAxis], 1f) * 1.2f;
-            lo[vAxis] = 0f;
-            hi[vAxis] = Math.Max(span[vAxis], 1f) * 1.2f;
+            lo[uAxis] = uLo < 0f ? Math.Min(uLo * 1.2f, -1.2f) : 0f;
+            hi[uAxis] = uHi > 0f ? Math.Max(uHi * 1.2f, 1.2f) : 0f;
+            lo[vAxis] = vLo < 0f ? Math.Min(vLo * 1.2f, -1.2f) : 0f;
+            hi[vAxis] = vHi > 0f ? Math.Max(vHi * 1.2f, 1.2f) : 0f;
         }
         return new BoundingBox(lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
     }

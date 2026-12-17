@@ -172,17 +172,17 @@ public class GlPlotSceneChromeTests
         scene.PumpCarriagePlanes();
 
         // The preset (still Isometric3D) re-applied against the content's
-        // own bounds: center of the staged extents. Full framing, not just
-        // the target — eye along the iso corner at radius * 2.2 and the
-        // zoom basis untouched: mirrors ContentMetrics + SetViewPreset's
-        // default branch, so a partial reframe that moved only Target must
-        // fail here. The eye stays in the negative X/Y, positive Z octant;
-        // the grid is moved to the far side instead (FarSideGridSign), which
-        // is what keeps the axis orientation of this view unchanged.
-        Assert.Equal(new Vector3(120f, 130f, 0f), cam.Target);
-        var center = new Vector3(120f, 130f, 0f); // the segment's midpoint
+        // bounds unioned with the origin: center of the staged extents plus
+        // zero. Full framing, not just the target — eye along the iso corner
+        // at radius * 2.2 and the zoom basis untouched: mirrors ContentMetrics
+        // + SetViewPreset's default branch, so a partial reframe that moved
+        // only Target must fail here. The eye stays in the negative X/Y,
+        // positive Z octant; the grid is moved to the far side instead
+        // (FarSideGridSign), which is what keeps the axis orientation unchanged.
+        var center = new Vector3(70f, 80f, 0f); // midpoint of the origin-unioned extents
+        Assert.Equal(center, cam.Target);
         var radius = MathF.Max(
-            new Vector3(40f, 60f, 0f).Length() * 0.5f, 1f); // half the box diagonal
+            new Vector3(140f, 160f, 0f).Length() * 0.5f, 1f); // half the box diagonal
         Assert.Equal(
             center + Vector3.Normalize(new Vector3(-1f, -1f, 1f)) * (radius * 2.2f),
             cam.Position);
@@ -210,21 +210,23 @@ public class GlPlotSceneChromeTests
         var cam = scene.ActiveCamera;
         var cameraAfterFirstFrame = (cam.Position, cam.Target, cam.Width);
 
-        // Grid: the mill branch runs from machine (0,0) 20% past the model's
+        // Both chrome pieces and the camera use the layer extents unioned with
+        // the origin: the grid runs from machine (0,0) 20% past the content's
         // positive extent, at the content's own Z — not the ctor's -25 slab.
         var grid = scene.ChromeGridBounds;
         Assert.NotNull(grid);
         Assert.Equal(0f, grid.Value.MinX, 3);
         Assert.Equal(0f, grid.Value.MinY, 3);
-        Assert.Equal(48f, grid.Value.MaxX, 3);   // span.X 40 * 1.2
-        Assert.Equal(72f, grid.Value.MaxY, 3);   // span.Y 60 * 1.2
+        Assert.Equal(168f, grid.Value.MaxX, 3);  // union span.X 140 * 1.2
+        Assert.Equal(192f, grid.Value.MaxY, 3);  // union span.Y 160 * 1.2
         Assert.Equal(-0.5f, grid.Value.MinZ, 3); // the content box's bottom
 
-        // Envelope: the content box itself, wherever the content sits.
+        // Envelope: the content box unioned with the origin.
         var env = scene.ChromeEnvelope;
         Assert.NotNull(env);
-        Assert.Equal(100f, env.Value.MinX, 3);
+        Assert.Equal(0f, env.Value.MinX, 3);
         Assert.Equal(140f, env.Value.MaxX, 3);
+        Assert.Equal(0f, env.Value.MinY, 3);
         Assert.Equal(160f, env.Value.MaxY, 3);
         Assert.Equal(-0.5f, env.Value.MinZ, 3);
         Assert.Equal(0.5f, env.Value.MaxZ, 3);
@@ -236,8 +238,8 @@ public class GlPlotSceneChromeTests
 
         var movedGrid = scene.ChromeGridBounds;
         Assert.NotNull(movedGrid);
-        Assert.Equal(168f, movedGrid.Value.MaxX, 3); // new span.X 140 * 1.2
-        Assert.Equal(192f, movedGrid.Value.MaxY, 3); // new span.Y 160 * 1.2
+        Assert.Equal(288f, movedGrid.Value.MaxX, 3); // union span.X 240 * 1.2
+        Assert.Equal(312f, movedGrid.Value.MaxY, 3); // union span.Y 260 * 1.2
         Assert.Equal(cameraAfterFirstFrame, (cam.Position, cam.Target, cam.Width));
     }
 
@@ -343,7 +345,8 @@ public class GlPlotSceneChromeTests
 
     /// <summary>Multi-plane (foam) runs: with two live carriage planes the
     /// grid switches to the envelope-centered branch — pinned to the model's
-    /// XY envelope like a work table — instead of the origin-corner table.</summary>
+    /// XY envelope unioned with the origin like a work table — instead of the
+    /// origin-corner table.</summary>
     [GlFact]
     public void Two_live_layers_pick_the_envelope_centered_grid()
     {
@@ -360,9 +363,9 @@ public class GlPlotSceneChromeTests
 
         var grid = scene.ChromeGridBounds;
         Assert.NotNull(grid);
-        Assert.Equal(100f, grid.Value.MinX, 3);  // model min, not machine (0,0)
+        Assert.Equal(0f, grid.Value.MinX, 3);    // origin-unioned min
         Assert.Equal(140f, grid.Value.MaxX, 3);
-        Assert.Equal(100f, grid.Value.MinY, 3);
+        Assert.Equal(0f, grid.Value.MinY, 3);
         Assert.Equal(160f, grid.Value.MaxY, 3);
     }
 
@@ -393,9 +396,9 @@ public class GlPlotSceneChromeTests
 
         var grid = scene.ChromeGridBounds;
         Assert.NotNull(grid);
-        Assert.Equal(100f, grid.Value.MinX, 3); // unchanged bounds, two planes: envelope-centered
+        Assert.Equal(0f, grid.Value.MinX, 3); // origin-unioned bounds, two planes: envelope-centered
         Assert.Equal(140f, grid.Value.MaxX, 3);
-        Assert.Equal(100f, grid.Value.MinY, 3);
+        Assert.Equal(0f, grid.Value.MinY, 3);
         Assert.Equal(160f, grid.Value.MaxY, 3);
     }
 
@@ -459,10 +462,32 @@ public class GlPlotSceneChromeTests
     /// <summary>AutoGridBounds in a non-default plane: the origin-corner and
     /// envelope-centered rules move onto the span axes, and the normal axis
     /// carries the caller's content end.</summary>
+    /// <summary>The origin union is not only a positive-quadrant rule: content
+    /// left of zero keeps the origin and extends the mill table 20% past its
+    /// negative extent, while the foam branch pins to the same unioned box.</summary>
+    [Fact]
+    public void Auto_grid_bounds_union_the_origin_on_both_sides_of_zero()
+    {
+        var center = new Vector3(-20f, -30f, -5f);
+        var span = new Vector3(40f, 60f, 10f);
+
+        var mill = GlPlotScene.AutoGridBounds(center, span, planeCount: 1, normalAxis: 0, endOnNormal: 0f);
+        Assert.Equal(-72f, mill.MinY, 3);
+        Assert.Equal(0f, mill.MaxY, 3);
+        Assert.Equal(-12f, mill.MinZ, 3);
+        Assert.Equal(0f, mill.MaxZ, 3);
+
+        var foam = GlPlotScene.AutoGridBounds(center, span, planeCount: 2, normalAxis: 0, endOnNormal: 0f);
+        Assert.Equal(-60f, foam.MinY, 3);
+        Assert.Equal(0f, foam.MaxY, 3);
+        Assert.Equal(-10f, foam.MinZ, 3);
+        Assert.Equal(0f, foam.MaxZ, 3);
+    }
+
     [Fact]
     public void Auto_grid_bounds_follow_the_normal_axis()
     {
-        var center = new Vector3(50f, 60f, 5f);
+        var center = new Vector3(20f, 30f, 5f);
         var span = new Vector3(40f, 60f, 10f);
 
         var mill = GlPlotScene.AutoGridBounds(center, span, planeCount: 1, normalAxis: 0, endOnNormal: -0.5f);
@@ -476,8 +501,8 @@ public class GlPlotSceneChromeTests
         var foam = GlPlotScene.AutoGridBounds(center, span, planeCount: 2, normalAxis: 0, endOnNormal: 3f);
         Assert.Equal(3f, foam.MinX, 3);
         Assert.Equal(3f, foam.MaxX, 3);
-        Assert.Equal(30f, foam.MinY, 3);  // envelope-centered: 60 ± 30
-        Assert.Equal(90f, foam.MaxY, 3);
+        Assert.Equal(0f, foam.MinY, 3);  // envelope-centered: 30 ± 30
+        Assert.Equal(60f, foam.MaxY, 3);
         Assert.Equal(0f, foam.MinZ, 3);   // 5 ± 5
         Assert.Equal(10f, foam.MaxZ, 3);
     }
