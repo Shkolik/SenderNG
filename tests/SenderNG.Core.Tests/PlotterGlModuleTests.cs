@@ -350,6 +350,94 @@ public class PlotterGlModuleTests
         }
     }
 
+    // ---- start-position seed (WPos) ----
+
+    private static PlotterGlViewModel MakeGlVm(out PushStateGrbl grbl, out StubProgramSource source,
+        out string dir)
+    {
+        dir = Path.Combine(Path.GetTempPath(), "plotter-gl-start-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var settings = new SettingsService(dir);
+        grbl = new PushStateGrbl();
+        source = new StubProgramSource();
+        return new PlotterGlViewModel(source, grbl, settings,
+            new LocalizationService(new MemoryStream("{ \"strings\": {} }"u8.ToArray())));
+    }
+
+    [Fact]
+    public void Gl_geometry_starts_from_the_reported_work_position()
+    {
+        using var vm = MakeGlVm(out var grbl, out var source, out var dir);
+        try
+        {
+            vm.OnControllerState(new MachineState { Positions = [100, 50, 5, 0], PositionsKnown = true, Status = "Idle" });
+            source.SetProgram("G0 X5 Y5\nG1 X15 Y5 F100");
+            vm.Rebuild();
+
+            var first = vm.SourceSegments[0];
+            Assert.Equal(100, first.From[0]);
+            Assert.Equal(50, first.From[1]);
+            Assert.Equal(5, first.From[2]);
+            Assert.Equal(5, first.To[0]);
+            Assert.Equal(5, first.To[1]);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Gl_geometry_falls_back_to_the_origin_while_position_is_unknown()
+    {
+        using var vm = MakeGlVm(out var grbl, out var source, out var dir);
+        try
+        {
+            vm.OnControllerState(new MachineState { Positions = [100, 50, 5, 0], PositionsKnown = false, Status = "Idle" });
+            source.SetProgram("G0 X5 Y5");
+            vm.Rebuild();
+
+            var first = vm.SourceSegments[0];
+            Assert.Equal(0, first.From[0]);
+            Assert.Equal(0, first.From[1]);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Gl_cycle_start_resnapshots_the_start_and_freezes_it_for_the_run()
+    {
+        using var vm = MakeGlVm(out var grbl, out var source, out var dir);
+        try
+        {
+            vm.OnControllerState(new MachineState { Positions = [100, 50, 0, 0], PositionsKnown = true, Status = "Idle" });
+            source.SetProgram("G0 X5 Y5\nG1 X15 Y5 F100");
+            vm.Rebuild();
+            Assert.Equal(100, vm.SourceSegments[0].From[0]);
+
+            // A live move while idle does not rebuild the plot by itself.
+            vm.OnControllerState(new MachineState { Positions = [200, 60, 0, 0], PositionsKnown = true, Status = "Idle" });
+            Assert.Equal(100, vm.SourceSegments[0].From[0]);
+
+            // Cycle start: the run's tick observes IsRunning and takes a fresh snapshot.
+            source.IsRunning = true;
+            vm.OnControllerState(new MachineState { Positions = [200, 60, 0, 0], PositionsKnown = true, Status = "Run" });
+            Assert.Equal(200, vm.SourceSegments[0].From[0]);
+            Assert.Equal(60, vm.SourceSegments[0].From[1]);
+
+            // Progress within the run must not move the start again.
+            vm.OnControllerState(new MachineState { Positions = [210, 61, 0, 0], PositionsKnown = true, Status = "Run" });
+            Assert.Equal(200, vm.SourceSegments[0].From[0]);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
     /// <summary>Minimal controller double whose status stream the test pushes:
     /// the resolved kinematics reads <see cref="IGrblService.Capabilities"/> and
     /// the plotter's live pose reads the state stream.</summary>
@@ -370,5 +458,30 @@ public class PlotterGlModuleTests
         public void Disconnect() { }
         public Task SendAsync(string line) => Task.CompletedTask;
         public void SendRealtime(byte code) { }
+    }
+
+    private sealed class StubProgramSource : ILoadedProgramSource
+    {
+        public CNC.Core.Services.GCodeProgram? Program { get; set; }
+        public event Action? ProgramChanged;
+        public event Action? RowsChanged;
+        public int RowCount => Program?.Entries.Count ?? 0;
+        public int SendableCount => Program?.Entries.Count(e => e.IsSendable) ?? 0;
+        public int DoneCount => 0;
+        public int TouchedRow { get; private set; }
+        public ProgramRowState GetRowState(int index) => ProgramRowState.Idle;
+        public bool IsRunning { get; set; }
+
+        public void SetProgram(string gcode) =>
+            Program = CNC.Core.Services.GCodeProgram.Parse(gcode);
+
+        public void Load(string gcode)
+        {
+            SetProgram(gcode);
+            TouchedRow = 0;
+            ProgramChanged?.Invoke();
+        }
+
+        public void RaiseRowsChanged() => RowsChanged?.Invoke();
     }
 }

@@ -175,13 +175,19 @@ public class PlotterModuleTests
         public int DoneCount => 0;
         public int TouchedRow { get; private set; }
         public ProgramRowState GetRowState(int index) => ProgramRowState.Idle;
+        public bool IsRunning { get; set; }
+
+        public void SetProgram(string gcode) =>
+            Program = CNC.Core.Services.GCodeProgram.Parse(gcode);
 
         public void Load(string gcode)
         {
-            Program = CNC.Core.Services.GCodeProgram.Parse(gcode);
+            SetProgram(gcode);
             TouchedRow = 0;
             ProgramChanged?.Invoke();
         }
+
+        public void RaiseRowsChanged() => RowsChanged?.Invoke();
     }
 
     private sealed class StubGrbl : IGrblService
@@ -195,6 +201,27 @@ public class PlotterModuleTests
         public bool IsConnected => false;
         public ControllerCapabilities Capabilities => ControllerCapabilities.Full with { AxisLetters = _letters };
         public IObservable<MachineState> State => System.Reactive.Linq.Observable.Never<MachineState>();
+        public Task ConnectAsync(string port) => Task.CompletedTask;
+        public void Disconnect() { }
+        public Task SendAsync(string line) => Task.CompletedTask;
+        public void SendRealtime(byte code) { }
+    }
+
+    /// <summary>A controller double whose state stream the test pushes (the
+    /// Skia plotter's start-position snapshot reads it).</summary>
+    private sealed class PushStateGrbl : IGrblService
+    {
+        private readonly System.Reactive.Subjects.Subject<MachineState> _state = new();
+
+        public bool IsConnected => true;
+
+        public ControllerCapabilities Capabilities =>
+            ControllerCapabilities.Full with { NumAxes = 3, AxisLetters = "XYZ" };
+
+        public IObservable<MachineState> State => _state;
+
+        public void Push(MachineState state) => _state.OnNext(state);
+
         public Task ConnectAsync(string port) => Task.CompletedTask;
         public void Disconnect() { }
         public Task SendAsync(string line) => Task.CompletedTask;
@@ -1047,5 +1074,113 @@ public class PlotterModuleTests
         ((LocalizationService)services.GetService(typeof(LocalizationService))!).SetLocale("ru");
 
         Assert.Equal(1, notified.Count(n => n == nameof(PlotterSettingsViewModel.ViewLabel)));
+    }
+
+    // ---- start-position seed (WPos) ----
+
+    [Fact]
+    public void Geometry_starts_from_the_reported_work_position()
+    {
+        var grbl = new PushStateGrbl();
+        var source = new StubProgramSource();
+        using var vm = MakeVmAround(source, grbl: grbl);
+        vm.OnControllerState(new MachineState { Positions = [100, 50, 5], PositionsKnown = true, Status = "Idle" });
+
+        source.SetProgram("G0 X5 Y5\nG1 X15 Y5 F100");
+        vm.Rebuild();
+
+        var plane = Assert.Single(vm.Planes);
+        Assert.Equal(100, plane[0].From[0]);
+        Assert.Equal(50, plane[0].From[1]);
+        Assert.Equal(5, plane[0].To[0]);
+        Assert.Equal(5, plane[0].To[1]);
+    }
+
+    [Fact]
+    public void Unknown_position_keeps_the_origin_fallback()
+    {
+        var grbl = new PushStateGrbl();
+        var source = new StubProgramSource();
+        using var vm = MakeVmAround(source, grbl: grbl);
+        // Positions is non-zero, but no report has carried it: it is not known.
+        vm.OnControllerState(new MachineState { Positions = [100, 50, 5], PositionsKnown = false, Status = "Idle" });
+
+        source.SetProgram("G0 X5 Y5");
+        vm.Rebuild();
+
+        var plane = Assert.Single(vm.Planes);
+        Assert.Equal(0, plane[0].From[0]);
+        Assert.Equal(0, plane[0].From[1]);
+    }
+
+    [Fact]
+    public void Cycle_start_resnapshots_the_start_and_freezes_it_for_the_run()
+    {
+        var grbl = new PushStateGrbl();
+        var source = new StubProgramSource();
+        using var vm = MakeVmAround(source, grbl: grbl);
+        vm.OnControllerState(new MachineState { Positions = [100, 50, 0], PositionsKnown = true, Status = "Idle" });
+        source.SetProgram("G0 X5 Y5\nG1 X15 Y5 F100");
+        vm.Rebuild();
+        Assert.Equal(100, Assert.Single(vm.Planes)[0].From[0]);
+
+        // Moving the tool while idle does not rebuild the plot by itself …
+        vm.OnControllerState(new MachineState { Positions = [200, 60, 0], PositionsKnown = true, Status = "Idle" });
+        Assert.Equal(100, Assert.Single(vm.Planes)[0].From[0]);
+
+        // … but the cycle start takes a fresh snapshot of where the tool really is.
+        source.IsRunning = true;
+        vm.OnControllerState(new MachineState { Positions = [200, 60, 0], PositionsKnown = true, Status = "Run" });
+        Assert.Equal(200, Assert.Single(vm.Planes)[0].From[0]);
+        Assert.Equal(60, Assert.Single(vm.Planes)[0].From[1]);
+
+        // Progress within the run must not move the start again.
+        vm.OnControllerState(new MachineState { Positions = [210, 61, 0], PositionsKnown = true, Status = "Run" });
+        Assert.Equal(200, Assert.Single(vm.Planes)[0].From[0]);
+
+        // The next cycle re-snapshots from the latest reported position.
+        source.IsRunning = false;
+        vm.OnControllerState(new MachineState { Positions = [210, 61, 0], PositionsKnown = true, Status = "Idle" });
+        source.IsRunning = true;
+        vm.OnControllerState(new MachineState { Positions = [210, 61, 0], PositionsKnown = true, Status = "Run" });
+        Assert.Equal(210, Assert.Single(vm.Planes)[0].From[0]);
+    }
+
+    [Fact]
+    public void A_run_already_active_when_the_view_model_is_built_adopts_the_first_known_position()
+    {
+        var grbl = new PushStateGrbl();
+        var source = new StubProgramSource { IsRunning = true };
+        source.SetProgram("G0 X5 Y5");
+        using var vm = MakeVmAround(source, grbl: grbl);
+        Assert.Equal(0, Assert.Single(vm.Planes)[0].From[0]); // no position replay from the stub
+
+        vm.OnControllerState(new MachineState { Positions = [100, 50, 0], PositionsKnown = true, Status = "Run" });
+
+        Assert.Equal(100, Assert.Single(vm.Planes)[0].From[0]);
+        Assert.Equal(50, Assert.Single(vm.Planes)[0].From[1]);
+    }
+
+    [Fact]
+    public void Replacing_the_program_mid_run_uses_the_current_position_not_the_old_runs_seed()
+    {
+        var grbl = new PushStateGrbl();
+        var source = new StubProgramSource();
+        using var vm = MakeVmAround(source, grbl: grbl);
+        vm.OnControllerState(new MachineState { Positions = [100, 50, 0], PositionsKnown = true, Status = "Idle" });
+        source.SetProgram("G0 X5 Y5");
+        vm.Rebuild();
+
+        source.IsRunning = true;
+        vm.OnControllerState(new MachineState { Positions = [200, 60, 0], PositionsKnown = true, Status = "Run" });
+        Assert.Equal(200, Assert.Single(vm.Planes)[0].From[0]);
+        // Progress updates the known position but must not move the frozen seed.
+        vm.OnControllerState(new MachineState { Positions = [250, 70, 0], PositionsKnown = true, Status = "Run" });
+        Assert.Equal(200, Assert.Single(vm.Planes)[0].From[0]);
+
+        source.Load("G0 X7 Y7");
+
+        Assert.Equal(250, Assert.Single(vm.Planes)[0].From[0]);
+        Assert.Equal(70, Assert.Single(vm.Planes)[0].From[1]);
     }
 }

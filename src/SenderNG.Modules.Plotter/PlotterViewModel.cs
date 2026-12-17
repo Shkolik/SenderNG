@@ -95,6 +95,16 @@ public class PlotterViewModel : INotifyPropertyChanged, IDisposable
     private readonly bool _ownsKinematics;
     private readonly IDisposable _stateSubscription;
     private int _generation;
+    /// <summary>Latest reported work position (WPos, controller axis order), or null
+    /// while the controller has not reported one.</summary>
+    private double[]? _knownWorkPosition;
+    /// <summary>Start position the current/next geometry build is seeded with — a
+    /// snapshot taken at build time and refreshed at cycle start, then frozen for
+    /// the run. Null = origin fallback (coordinates unknown).</summary>
+    private double[]? _seedPosition;
+    /// <summary>Last observed program-session state; a false→true edge is the cycle
+    /// start that re-snapshots the start position.</summary>
+    private bool _wasRunning;
 
     /// <summary>The resolved machine: plane count, plane slices, letters and the
     /// separation all come from here, re-read on every provider change.</summary>
@@ -132,12 +142,9 @@ public class PlotterViewModel : INotifyPropertyChanged, IDisposable
         _programSource.ProgramChanged += OnProgramChanged;
         _programSource.RowsChanged += OnRowsChanged;
         _localization.Changed += OnLocalizationChanged;
-        _stateSubscription = _grbl.State.Subscribe(state => PostUi(() =>
-        {
-            LivePosition = state.Positions;
-            CheckMode = state.Status.Equals("Check", StringComparison.OrdinalIgnoreCase);
-            Bump();
-        }));
+        _wasRunning = _programSource.IsRunning;
+        _stateSubscription = _grbl.State.Subscribe(state => PostUi(() => OnControllerState(state)));
+        _seedPosition = ClonePosition(_knownWorkPosition);
 
         // Initial geometry (a program may already be loaded when the tab is
         // first realized — module views are created lazily).
@@ -308,6 +315,11 @@ public class PlotterViewModel : INotifyPropertyChanged, IDisposable
         // clears the program; the layout rides the active profile). Re-reading
         // the provider is cheap when nothing changed — it is the same snapshot.
         _machine = _kinematics.Current;
+        // A replaced program starts its own life: even if a previous run is still
+        // active (Open is not gated on the session), do not seed the new geometry
+        // with the old program's cycle-start position.
+        _seedPosition = ClonePosition(_knownWorkPosition);
+        _wasRunning = _programSource.IsRunning;
         OnPropertyChanged(nameof(PlaneCount));
         OnPropertyChanged(nameof(PlaneLetters));
         Rebuild();
@@ -330,11 +342,77 @@ public class PlotterViewModel : INotifyPropertyChanged, IDisposable
     private void OnRowsChanged() => PostUi(() =>
     {
         OnPropertyChanged(nameof(ProgressText));
+        MaybeCaptureRunStart();
         Bump();
     });
 
-    private void Rebuild()
+    /// <summary>Apply one controller snapshot: the live glyph position, whether the
+    /// coordinates are known, check mode, and a possible cycle-start snapshot.</summary>
+    internal void OnControllerState(MachineState state)
     {
+        LivePosition = state.Positions;
+        _knownWorkPosition = state.PositionsKnown ? ClonePosition(state.Positions) : null;
+        CheckMode = state.Status.Equals("Check", StringComparison.OrdinalIgnoreCase);
+        MaybeCaptureRunStart();
+        Bump();
+    }
+
+    /// <summary>A false→true program-session edge is the cycle start: re-snapshot
+    /// the start position (the tool may have been jogged since the last build) and
+    /// rebuild once. While the run stays active the snapshot is frozen.</summary>
+    private void MaybeCaptureRunStart()
+    {
+        var running = _programSource.IsRunning;
+        if (!running)
+        {
+            _wasRunning = false;
+            return;
+        }
+        if (_wasRunning)
+        {
+            // A run that began before the view model had a known position (e.g. the
+            // tab was first opened mid-run): adopt the first reported position once,
+            // then stay frozen. A non-null seed always wins — progress never moves it.
+            if (_seedPosition is not null || _knownWorkPosition is null)
+                return;
+            _seedPosition = ClonePosition(_knownWorkPosition);
+            Rebuild();
+            return;
+        }
+
+        _wasRunning = true;
+        var seed = ClonePosition(_knownWorkPosition);
+        if (SamePosition(seed, _seedPosition))
+            return;
+        _seedPosition = seed;
+        Rebuild();
+    }
+
+    private static double[]? ClonePosition(double[]? position) =>
+        position is { Length: > 0 } ? (double[])position.Clone() : null;
+
+    private static bool SamePosition(double[]? a, double[]? b)
+    {
+        if (a is null || b is null)
+            return a is null && b is null;
+        if (a.Length != b.Length)
+            return false;
+        for (var i = 0; i < a.Length; i++)
+            if (a[i] != b[i])
+                return false;
+        return true;
+    }
+
+    internal void Rebuild()
+    {
+        // A rebuild while idle re-snapshots the reported position; an active run
+        // keeps the seed frozen at its cycle-start snapshot.
+        if (!_programSource.IsRunning)
+        {
+            _wasRunning = false;
+            _seedPosition = ClonePosition(_knownWorkPosition);
+        }
+
         var program = _programSource.Program;
         var generation = ++_generation;
 
@@ -352,7 +430,7 @@ public class PlotterViewModel : INotifyPropertyChanged, IDisposable
         // CPU-bound walk would complicate ToolpathBuilder for no visible gain.
         if (program.Tokens.Count <= AsyncBuildThreshold)
         {
-            ApplyBuild(BuildGeometry(program, _machine), generation);
+            ApplyBuild(BuildGeometry(program, _machine, _seedPosition), generation);
             return;
         }
 
@@ -364,11 +442,12 @@ public class PlotterViewModel : INotifyPropertyChanged, IDisposable
         Bump();
 
         var machine = _machine;
+        var seed = ClonePosition(_seedPosition);
         _ = Task.Run(() =>
         {
             try
             {
-                var geometry = BuildGeometry(program, machine);
+                var geometry = BuildGeometry(program, machine, seed);
                 PostUi(() =>
                 {
                     // A newer rebuild superseded this one (rapid program
@@ -425,13 +504,13 @@ public class PlotterViewModel : INotifyPropertyChanged, IDisposable
         Dictionary<uint, int> LineToRow,
         (string Key, string Fallback, object?[] Args)? Status);
 
-    private Geometry BuildGeometry(GCodeProgram program, MachineKinematics machine)
+    private Geometry BuildGeometry(GCodeProgram program, MachineKinematics machine, double[]? startPosition)
     {
         var emptyPlanes = new IReadOnlyList<PlotSegment>[machine.Planes.Count];
         for (var i = 0; i < emptyPlanes.Length; i++)
             emptyPlanes[i] = Array.Empty<PlotSegment>();
 
-        var segments = ToolpathBuilder.Build(program.Tokens);
+        var segments = ToolpathBuilder.Build(program.Tokens, startPosition);
         if (segments.Count == 0)
             return new Geometry(emptyPlanes, segments, [], new Dictionary<uint, int>(),
                 Status: ("module.plotter.noMotion", "Program contains no motion.", []));

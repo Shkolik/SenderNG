@@ -98,6 +98,17 @@ public sealed class PlotterGlViewModel : INotifyPropertyChanged, IDisposable
     private uint[][] _planeOutputLines = [];
     private Dictionary<uint, int> _lineToRow = new();
     private int _generation;
+    /// <summary>Latest reported work position (WPos, controller axis order), or null
+    /// while the controller has not reported one.</summary>
+    private double[]? _knownWorkPosition;
+    /// <summary>Start position the current/next geometry build is seeded with — a
+    /// snapshot taken at build time and refreshed at cycle start, then frozen for
+    /// the run. Null = origin fallback (coordinates unknown).</summary>
+    private double[]? _seedPosition;
+    /// <summary>Last observed program-session state; a false→true edge is the cycle
+    /// start that re-snapshots the start position.</summary>
+    private volatile bool _wasRunning;
+    private volatile bool _runStartCheckQueued;
     private PlotGlFailure _renderFailure = PlotGlFailure.None;
     private string? _lastControllerPose;
     private int _lastAppliedTouched = -1; // last TouchedRow whose rows were fully applied
@@ -140,7 +151,9 @@ public sealed class PlotterGlViewModel : INotifyPropertyChanged, IDisposable
 
         _programSource.ProgramChanged += OnProgramChanged;
         _programSource.RowsChanged += OnRowsChanged;
+        _wasRunning = _programSource.IsRunning;
         _stateSubscription = _grbl.State.Subscribe(state => PostUi(() => OnControllerState(state)));
+        _seedPosition = ClonePosition(_knownWorkPosition);
 
         if (sceneFactory is not null)
         {
@@ -307,6 +320,9 @@ public sealed class PlotterGlViewModel : INotifyPropertyChanged, IDisposable
     /// in Check mode, the fallback otherwise.</summary>
     internal Vector3?[] AckedEnd => _ackedEnds;
 
+    /// <summary>Un-sliced toolpath of the last applied build (diagnostics/tests).</summary>
+    internal IReadOnlyList<ToolpathSegment> SourceSegments => _sourceSegments;
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     /// <summary>
@@ -389,6 +405,11 @@ public sealed class PlotterGlViewModel : INotifyPropertyChanged, IDisposable
     {
         _machine = _kinematics.Current;
         _planePlacements = ResolvePlacements(_machine);
+        // A replaced program starts its own life: even if a previous run is still
+        // active (Open is not gated on the session), do not seed the new geometry
+        // with the old program's cycle-start position.
+        _seedPosition = ClonePosition(_knownWorkPosition);
+        _wasRunning = _programSource.IsRunning;
         OnPropertyChanged(nameof(PlaneCount));
         OnPropertyChanged(nameof(PlaneLettersText));
         Rebuild();
@@ -416,13 +437,80 @@ public sealed class PlotterGlViewModel : INotifyPropertyChanged, IDisposable
     /// events only flip a flag here — <see cref="PulseAckedEnds"/> (the 30Hz view
     /// tick) folds them into the acked-end cache, progress and bump once per
     /// tick regardless of how many rows resolved meanwhile.</summary>
-    private void OnRowsChanged() => _rowsChangedPending = true;
+    private void OnRowsChanged()
+    {
+        _rowsChangedPending = true;
+        var running = _programSource.IsRunning;
+        if (!running)
+        {
+            _wasRunning = false;
+            return;
+        }
+        if (_wasRunning || _runStartCheckQueued)
+            return;
+        // The view tick is not guaranteed to run: it stops when the GL tab is
+        // detached or the scene is unavailable, while this view model lives on.
+        // A row event marks the cycle start, so queue exactly one UI capture.
+        _runStartCheckQueued = true;
+        PostUi(() =>
+        {
+            _runStartCheckQueued = false;
+            MaybeCaptureRunStart();
+        });
+    }
+
+    /// <summary>A false→true program-session edge is the cycle start: re-snapshot
+    /// the start position (the tool may have been jogged since the last build) and
+    /// rebuild once. While the run stays active the snapshot is frozen.</summary>
+    private void MaybeCaptureRunStart()
+    {
+        var running = _programSource.IsRunning;
+        if (!running)
+        {
+            _wasRunning = false;
+            return;
+        }
+        if (_wasRunning)
+        {
+            // A run that began before the view model had a known position (e.g. the
+            // tab was first opened mid-run): adopt the first reported position once,
+            // then stay frozen. A non-null seed always wins — progress never moves it.
+            if (_seedPosition is not null || _knownWorkPosition is null)
+                return;
+            _seedPosition = ClonePosition(_knownWorkPosition);
+            Rebuild();
+            return;
+        }
+
+        _wasRunning = true;
+        var seed = ClonePosition(_knownWorkPosition);
+        if (SamePosition(seed, _seedPosition))
+            return;
+        _seedPosition = seed;
+        Rebuild();
+    }
+
+    private static double[]? ClonePosition(double[]? position) =>
+        position is { Length: > 0 } ? (double[])position.Clone() : null;
+
+    private static bool SamePosition(double[]? a, double[]? b)
+    {
+        if (a is null || b is null)
+            return a is null && b is null;
+        if (a.Length != b.Length)
+            return false;
+        for (var i = 0; i < a.Length; i++)
+            if (a[i] != b[i])
+                return false;
+        return true;
+    }
 
     /// <summary>Coalesced per-tick fold of pending row events. Runs on the UI
     /// thread (called by the view's tick), clears the serial-thread flag, then
     /// advances the acked-end cache, progress text and frontier bump.</summary>
     public void PulseAckedEnds()
     {
+        MaybeCaptureRunStart();
         if (!_rowsChangedPending)
             return;
         _rowsChangedPending = false;
@@ -475,10 +563,12 @@ public sealed class PlotterGlViewModel : INotifyPropertyChanged, IDisposable
     private ToolpathSegment? LastSegmentForRow(int row) =>
         _lastSegmentByRow.TryGetValue(row, out var s) ? s : null;
 
-    private void OnControllerState(MachineState state)
+    internal void OnControllerState(MachineState state)
     {
         _lastControllerPose = $"status={state.Status} pos={string.Join(",", state.Positions ?? [])}";
         _isCheckMode = state.Status.Equals("Check", StringComparison.OrdinalIgnoreCase);
+        _knownWorkPosition = state.PositionsKnown ? ClonePosition(state.Positions) : null;
+        MaybeCaptureRunStart();
         var positions = state.Positions;
         var factory = _sceneFactory;
         if (positions is null || factory?.Tool is null)
@@ -507,8 +597,16 @@ public sealed class PlotterGlViewModel : INotifyPropertyChanged, IDisposable
         Bump();
     }
 
-    private void Rebuild()
+    internal void Rebuild()
     {
+        // A rebuild while idle re-snapshots the reported position; an active run
+        // keeps the seed frozen at its cycle-start snapshot.
+        if (!_programSource.IsRunning)
+        {
+            _wasRunning = false;
+            _seedPosition = ClonePosition(_knownWorkPosition);
+        }
+
         var program = _programSource.Program;
         var generation = ++_generation;
         if (program is null || program.Tokens.Count == 0)
@@ -519,7 +617,7 @@ public sealed class PlotterGlViewModel : INotifyPropertyChanged, IDisposable
 
         if (program.Tokens.Count <= AsyncBuildThreshold)
         {
-            ApplyBuild(BuildGeometry(program, _machine), generation);
+            ApplyBuild(BuildGeometry(program, _machine, _seedPosition), generation);
             return;
         }
 
@@ -529,11 +627,12 @@ public sealed class PlotterGlViewModel : INotifyPropertyChanged, IDisposable
         Bump();
 
         var machine = _machine;
+        var seed = ClonePosition(_seedPosition);
         _ = Task.Run(() =>
         {
             try
             {
-                var geometry = BuildGeometry(program, machine);
+                var geometry = BuildGeometry(program, machine, seed);
                 PostUi(() =>
                 {
                     if (generation != _generation)
@@ -633,9 +732,9 @@ public sealed class PlotterGlViewModel : INotifyPropertyChanged, IDisposable
         Bump();
     }
 
-    private Geometry BuildGeometry(GCodeProgram program, MachineKinematics machine)
+    private Geometry BuildGeometry(GCodeProgram program, MachineKinematics machine, double[]? startPosition)
     {
-        var segments = ToolpathBuilder.Build(program.Tokens);
+        var segments = ToolpathBuilder.Build(program.Tokens, startPosition);
         if (segments.Count == 0)
         {
             return new Geometry([], [], new Dictionary<uint, int>(),
@@ -723,6 +822,7 @@ public sealed class PlotterGlViewModel : INotifyPropertyChanged, IDisposable
     /// on the UI thread.</summary>
     public void ApplyRunStateWindow()
     {
+        MaybeCaptureRunStart();
         if (RunStateUploadsDisabled)
         {
             LogRunStateDisabled();
