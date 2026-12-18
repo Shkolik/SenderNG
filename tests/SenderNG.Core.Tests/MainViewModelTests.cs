@@ -963,9 +963,47 @@ public class MainViewModelCycleEnablementTests
         vm.SelectRecentCommand.Execute(file); // async load — wait for it to land
         // "Loaded …" is the load's last assignment, so it is the completion
         // signal (CanExecute flips earlier, mid-continuation — racy to poll).
-        for (var i = 0; i < 2000 && !vm.Status.Contains("Loaded "); i++)
-            await Task.Delay(10);
+        await WaitForPropertyAsync(vm, nameof(MainViewModel.Status),
+            () => vm.Status.Contains("Loaded "), "the recent file to load");
         Assert.True(vm.Status.Contains("Loaded "), "program failed to load — status: " + vm.Status);
+    }
+
+    // The open/load flow parses off the UI thread (Task.Run) and the parallel suite
+    // shares xUnit's limited worker threads, so on a loaded CI runner the flow's
+    // continuation can be delayed past any fixed iteration count. Wait on the state
+    // change itself (with a generous hang guard) rather than polling a budget: these
+    // tests assert ordering, not speed.
+    private static async Task WaitForPropertyAsync(MainViewModel vm, string propertyName,
+        Func<bool> condition, string what, int timeoutSeconds = 60)
+    {
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == propertyName && condition())
+                changed.TrySetResult();
+        }
+
+        vm.PropertyChanged += OnPropertyChanged;
+        try
+        {
+            if (!condition())
+            {
+                try { await changed.Task.WaitAsync(TimeSpan.FromSeconds(timeoutSeconds)); }
+                catch (TimeoutException) { /* reported by the assertion below */ }
+            }
+        }
+        finally
+        {
+            vm.PropertyChanged -= OnPropertyChanged;
+        }
+
+        Assert.True(condition(), $"timed out waiting for {what}; status: '{vm.Status}'");
+    }
+
+    private static async Task WaitForAsync(Task task, string what, int timeoutSeconds = 60)
+    {
+        try { await task.WaitAsync(TimeSpan.FromSeconds(timeoutSeconds)); }
+        catch (TimeoutException) { Assert.Fail($"timed out waiting for {what}"); }
     }
 
     [Fact]
@@ -993,8 +1031,8 @@ public class MainViewModelCycleEnablementTests
             dialogs.SavePath = target;
             vm.SaveFileCommand.Execute(null); // fire-and-forget async command
 
-            for (var i = 0; i < 200 && !vm.Status.Contains("Saved copy.nc"); i++)
-                await Task.Delay(10);
+            await WaitForPropertyAsync(vm, nameof(MainViewModel.Status),
+                () => vm.Status.Contains("Saved copy.nc"), "the saved copy");
             Assert.Contains("Saved copy.nc", vm.Status);
             Assert.Equal("part.nc", dialogs.LastSuggestedName); // pre-filled current name
             Assert.Equal(original, await File.ReadAllTextAsync(target)); // written with loaded text
@@ -1031,8 +1069,8 @@ public class MainViewModelCycleEnablementTests
             dialogs.SavePath = file;
             vm.SaveFileCommand.Execute(null);
 
-            for (var i = 0; i < 200 && !vm.Status.Contains("Saved part.nc"); i++)
-                await Task.Delay(10);
+            await WaitForPropertyAsync(vm, nameof(MainViewModel.Status),
+                () => vm.Status.Contains("Saved part.nc"), "the saved program");
             Assert.Contains("Saved part.nc", vm.Status);
             Assert.Equal(original, await File.ReadAllTextAsync(file));
 
@@ -1162,7 +1200,12 @@ public class MainViewModelCycleEnablementTests
 
     private sealed class StubDialogService : IDialogService
     {
+        private readonly TaskCompletionSource _shown = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public object? LastVm { get; private set; }
+
+        /// <summary>Completes once a dialog has been opened (LastVm is set).</summary>
+        public Task Shown => _shown.Task;
 
         public string? LastTitle { get; private set; }
 
@@ -1181,6 +1224,7 @@ public class MainViewModelCycleEnablementTests
             var tcs = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
             if (viewModel is IClosableDialog closable)
                 closable.CloseRequested += (_, r) => tcs.TrySetResult(r);
+            _shown.TrySetResult();
             return tcs.Task;
         }
     }
@@ -1217,8 +1261,7 @@ public class MainViewModelCycleEnablementTests
 
             // Open → extension dispatch → module's parameters dialog, pre-filled
             // from the profile's stored values.
-            for (var i = 0; i < 2000 && dialogSvc.LastVm is not SenderNG.Modules.Shared.ConverterParametersViewModel; i++)
-                await Task.Delay(10);
+            await WaitForAsync(dialogSvc.Shown, "the converter parameters dialog");
             var paramsVm = Assert.IsType<SenderNG.Modules.Shared.ConverterParametersViewModel>(dialogSvc.LastVm);
             Assert.Equal(1, paramsVm.ZRapids); // stored defaults
 
@@ -1226,13 +1269,13 @@ public class MainViewModelCycleEnablementTests
 
             // The converted Excellon text carries one tool change (M6), so the load
             // gate asks what to do with it — answer "convert", as an operator would.
-            for (var i = 0; i < 2000 && !vm.IsLoadPromptVisible; i++)
-                await Task.Delay(10);
+            await WaitForPropertyAsync(vm, nameof(MainViewModel.IsLoadPromptVisible),
+                () => vm.IsLoadPromptVisible, "the tool-change question");
             Assert.True(vm.IsLoadPromptVisible, "the tool-change question should be shown");
             vm.LoadPromptConvertCommand.Execute(null);
 
-            for (var i = 0; i < 2000 && !vm.Status.Contains("Converted board.drl"); i++)
-                await Task.Delay(10);
+            await WaitForPropertyAsync(vm, nameof(MainViewModel.Status),
+                () => vm.Status.Contains("Converted board.drl"), "the converted program to load");
             Assert.Contains("Converted board.drl", vm.Status);
             Assert.Equal("board.drl", vm.CurrentFileName);
 
@@ -1272,8 +1315,7 @@ public class MainViewModelCycleEnablementTests
             dialogs.OpenPath = drl;
             vm.OpenFileCommand.Execute(null);
 
-            for (var i = 0; i < 2000 && dialogSvc.LastVm is not SenderNG.Modules.Shared.ConverterParametersViewModel; i++)
-                await Task.Delay(10);
+            await WaitForAsync(dialogSvc.Shown, "the converter parameters dialog");
             var paramsVm = Assert.IsType<SenderNG.Modules.Shared.ConverterParametersViewModel>(dialogSvc.LastVm);
 
             paramsVm.CancelCommand.Execute(null);
@@ -1338,13 +1380,10 @@ public class MainViewModelCycleEnablementTests
             dialogs.OpenPath = nc;
             vm.OpenFileCommand.Execute(null);
 
-            for (var i = 0; i < 2000 && !vm.Status.Contains("Loaded converted.nc"); i++)
-            {
-                Assert.False(vm.IsLoadPromptVisible, "a file without M6 must not ask about tool changes");
-                await Task.Delay(10);
-            }
+            await WaitForPropertyAsync(vm, nameof(MainViewModel.Status),
+                () => vm.Status.Contains("Loaded converted.nc"), "the pause-only program to load");
 
-            Assert.False(vm.IsLoadPromptVisible);
+            Assert.False(vm.IsLoadPromptVisible, "a file without M6 must not ask about tool changes");
             Assert.Contains("Loaded converted.nc", vm.Status);
         }
         finally
@@ -1371,8 +1410,8 @@ public class MainViewModelCycleEnablementTests
             dialogs.OpenPath = nc;
             vm.OpenFileCommand.Execute(null);
 
-            for (var i = 0; i < 2000 && !vm.Status.Contains("Loaded part.nc"); i++)
-                await Task.Delay(10);
+            await WaitForPropertyAsync(vm, nameof(MainViewModel.Status),
+                () => vm.Status.Contains("Loaded part.nc"), "the g-code program to load");
             Assert.Contains("Loaded part.nc", vm.Status);
         }
         finally
