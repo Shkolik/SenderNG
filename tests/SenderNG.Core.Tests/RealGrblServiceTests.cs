@@ -415,6 +415,28 @@ public class RealGrblServiceTests
     }
 
     [Fact]
+    public async Task Status_report_WCS_change_updates_the_work_parameters_snapshot()
+    {
+        // A keypad/display switch has no command from this app: grblHAL reports
+        // the new system only in the next status report (the one-shot WCS field).
+        // The snapshot every work-parameter consumer reads must follow it.
+        var transport = new FakeGrblTransport();
+        using var svc = new RealGrblService(transport);
+        await svc.ConnectAsync("fake");
+        WorkParameters? latest = null;
+        using var sub = svc.WorkParametersChanges.Subscribe(p => latest = p);
+
+        transport.Enqueue("<Idle|MPos:0,0,0|WCO:1,2,3|WCS:g58>");
+        await WaitUntil(() => latest?.ActiveCoordinateSystem == "G58");
+
+        Assert.Equal("G58", svc.WorkParameters.ActiveCoordinateSystem);
+
+        // A later $# pull must not fall back to the $# default (G54).
+        await svc.RefreshWorkParametersAsync();
+        Assert.Equal("G58", svc.WorkParameters.ActiveCoordinateSystem);
+    }
+
+    [Fact]
     public async Task SendProgramLineAsync_returns_the_error_reply_verbatim()
     {
         var transport = new FakeGrblTransport { AutoReply = false };

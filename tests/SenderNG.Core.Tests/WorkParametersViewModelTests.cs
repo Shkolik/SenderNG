@@ -245,6 +245,37 @@ public sealed class WorkParametersTests
         Assert.Contains(nameof(WorkParametersViewModel.CanChange), raised);
     }
 
+    [Fact]
+    public async Task Selector_follows_a_coordinate_system_change_announced_only_by_a_status_report()
+    {
+        // Keypad/display changes the active WCS outside the app: no command is
+        // sent here and no WorkParameters snapshot is otherwise requested. The
+        // controller announces the switch in the next status report only.
+        var transport = new FakeGrblTransport();
+        using var grbl = new RealGrblService(transport);
+        await grbl.ConnectAsync("fake");
+        var vm = new WorkParametersViewModel(grbl);
+
+        Assert.Equal("G54", vm.SelectedCoordinateSystem);
+
+        transport.Enqueue("<Idle|MPos:0,0,0|WCO:1,2,3|WCS:g58>");
+        await WaitUntil(() => vm.SelectedCoordinateSystem == "G58");
+
+        // Following the report is display-only: it must not echo an activation.
+        Assert.DoesNotContain(transport.Sent, line => line.Contains("G58", StringComparison.Ordinal));
+    }
+
+    private static async Task WaitUntil(Func<bool> condition, int timeoutMs = 3000)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline)
+                throw new TimeoutException("condition not met within the test window");
+            await Task.Delay(10);
+        }
+    }
+
     private sealed class CapsStub(ControllerCapabilities caps) : IGrblService
     {
         private ControllerCapabilities _caps = caps;

@@ -1655,12 +1655,19 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             // later polls can't mutate out from under them (BehaviorSubject + in-place
             // mutation would let a held reference change after emission).
             var state = CloneOf(_subject.Value);
+            var reportedWcs = state.ActiveCoordinateSystem;
             if (StatusReportParser.Parse(line, state))
             {
                 // Feed the idle back-off: a fresh report is the evidence that
                 // the controller is alive and settled (see PollTick).
                 Volatile.Write(ref _lastStatusReportTicks, DateTime.UtcNow.Ticks);
                 _subject.OnNext(state);
+                // grblHAL adds the WCS: field only to the report that follows a
+                // coordinate-system change. The change may come from the keypad or
+                // display rather than an app command, so fold it into the work-
+                // parameters snapshot the selectors, DRO zero and tool setter read.
+                if (!string.Equals(reportedWcs, state.ActiveCoordinateSystem, StringComparison.OrdinalIgnoreCase))
+                    ApplyReportedActiveCoordinateSystem(state.ActiveCoordinateSystem);
                 continue;
             }
 
@@ -1721,6 +1728,27 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             return;
         lock (_gate)
             _workParameters.OnNext(clone);
+    }
+
+    /// <summary>
+    /// Folds an active-coordinate-system change announced by a status report into
+    /// the work-parameters snapshot. grblHAL adds the <c>WCS:</c> field only to
+    /// the report after the change (e.g. the keypad/display switched systems), so
+    /// no command from this app has updated the snapshot; publish a clone so every
+    /// consumer sees the new active system.
+    /// </summary>
+    private void ApplyReportedActiveCoordinateSystem(string? activeSystem)
+    {
+        if (string.IsNullOrEmpty(activeSystem))
+            return;
+        lock (_gate)
+        {
+            if (string.Equals(_workParameters.Value.ActiveCoordinateSystem, activeSystem, StringComparison.OrdinalIgnoreCase))
+                return;
+            var clone = _workParameters.Value.Clone();
+            clone.ActiveCoordinateSystem = activeSystem;
+            _workParameters.OnNext(clone);
+        }
     }
 
     /// <summary>Deep-copy a <see cref="MachineState"/> so each emitted snapshot is isolated.</summary>
