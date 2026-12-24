@@ -235,3 +235,33 @@ alarm (hard/soft limit, e-stop, motor fault) can refuse `$X` with **error:79** â
 after clearing the cause is required to unlock them. With no limit switches wired, floating inputs
 can read as tripped; clearing that float (e.g. `$5`/`$14` inversion to the normally-open state) is
 what unlocks the board again.
+
+## MPG-mode lockout bench setup (not yet hardware-verified)
+
+The MPG lockout can be exercised on the Ethernet-connected **T41U5XBB V2.07** without an
+encoder or a commercial pendant. Enable grblHAL's UART-toggled MPG mode in the firmware:
+
+```c
+#define MPG_ENABLE 2
+#define MPG_STREAM 0
+```
+
+`MPG_STREAM 0` selects the board's **Ser1 (JP2)** UART when Ethernet or USB is the primary
+link. On V2.07 the header is: pin 1 GND, pin 2 RX1 (Teensy pin 0), pin 3 TX1 (Teensy pin 1).
+Wire a **3.3 V** USBâ€“UART adapter with adapter TX to JP2 pin 2, adapter RX to JP2 pin 3 and
+GND to pin 1, at 115200 8N1. Flash the board through its free USB port. Keep SenderNG on
+the Ethernet connection.
+
+Connect SenderNG to the controller **before** claiming MPG mode; the existing Ethernet
+connection then stays up and only its UI is locked. Claiming MPG before SenderNG connects is
+not part of this first bench check.
+
+Open the adapter's serial port, send the single raw byte `0x8B` (no CR/LF), and keep the
+port open. The controller should report `MPG:1`; SenderNG should show the pendant lockout.
+Send `0x8B` again from the same port to release (`MPG:0`). While active, bytes from that
+port act as pendant input; `$I`, `G4 P0` or a safe `$J=` jog can be used to confirm this.
+
+V2.07 is not a V3 board: Teensy pin 28 is wired as `LIMB` (the opto-isolated B-axis limit
+input), not as a TTL-mode input. A hardware-mode build (`MPG_ENABLE 1`) would require
+soldering to the logic side of pin 28 and giving up that B-limit input; the Ser1 UART-toggled
+setup above needs no board modification and exercises the same `MPG:1`/`MPG:0` reports.

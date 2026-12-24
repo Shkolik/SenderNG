@@ -54,6 +54,9 @@ public sealed class KeymapDispatcher : IDisposable
     // The F-key whose macro is running because the key is still held: auto-repeat
     // must not re-fire it. Cleared on key-up and on window deactivation.
     private Key? _heldShortcut;
+    private bool _inputBlocked;
+    private readonly HashSet<Key> _keysDown = new();
+    private readonly HashSet<Key> _suppressedKeys = new();
 
     // An invisible keyboard parking spot, appended to the content root. Clicking an
     // inert area (no focusable ancestor at the pointer) focuses it, so focus never
@@ -94,6 +97,16 @@ public sealed class KeymapDispatcher : IDisposable
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        _keysDown.Add(e.Key);
+        if (_inputBlocked || _suppressedKeys.Contains(e.Key))
+        {
+            // A key already held when the lock arrived must be released before it can
+            // drive anything after the lock clears. This also swallows menu access keys.
+            _suppressedKeys.Add(e.Key);
+            e.Handled = true;
+            return;
+        }
+
         // F1–F12 are macro shortcuts, not remappable gestures: they are intercepted
         // here, before the keymap, so the hotkey editor never binds them (it also
         // rejects them explicitly — the reserved list lives in HotkeyGrammar).
@@ -168,6 +181,12 @@ public sealed class KeymapDispatcher : IDisposable
 
     private void OnKeyUp(object? sender, KeyEventArgs e)
     {
+        _keysDown.Remove(e.Key);
+        if (_suppressedKeys.Remove(e.Key) || _inputBlocked)
+        {
+            e.Handled = true;
+            return;
+        }
         if (_heldShortcut == e.Key)
         {
             _heldShortcut = null;
@@ -182,6 +201,24 @@ public sealed class KeymapDispatcher : IDisposable
 
     private void OnDeactivated(object? sender, EventArgs e)
     {
+        _heldShortcut = null;
+        _keysDown.Clear();
+        _suppressedKeys.Clear();
+        _controller.WindowDeactivated();
+    }
+
+    /// <summary>Suppress every shortcut while the shell is behind a blocking lock.
+    /// Active hold actions are released so none remains running across the transition.</summary>
+    public void SetInputBlocked(bool blocked)
+    {
+        if (_inputBlocked == blocked)
+            return;
+        _inputBlocked = blocked;
+        if (!blocked)
+            return;
+
+        foreach (var key in _keysDown)
+            _suppressedKeys.Add(key);
         _heldShortcut = null;
         _controller.WindowDeactivated();
     }

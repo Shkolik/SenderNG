@@ -255,6 +255,7 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         // handshake (a silent target would otherwise look like the old controller).
         Capabilities = ControllerCapabilities.Unknown;
         ClearPositionsKnown();
+        ClearMpgMode();
         ConnectionChanged?.Invoke(this, EventArgs.Empty);
 
         // Capture the session in a local before handing it to the pool: the
@@ -619,6 +620,7 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
                     _subject.OnNext(new MachineState(Capabilities.NumAxes)
                     {
                         OptionalSignals = Capabilities.OptionalSignals,
+                        IsMpgActive = _subject.Value.IsMpgActive,
                     });
                 }
                 else if (_subject.Value.OptionalSignals != Capabilities.OptionalSignals)
@@ -1673,6 +1675,7 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             FeedOvr = src.FeedOvr,
             RapidOvr = src.RapidOvr,
             SpindleOvr = src.SpindleOvr,
+            IsMpgActive = src.IsMpgActive,
             ProbeSuccess = src.ProbeSuccess,
             IsHomed = src.IsHomed,
             PositionsKnown = src.PositionsKnown,
@@ -1703,6 +1706,20 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         var cleared = CloneOf(_subject.Value);
         cleared.PositionsKnown = false;
         _subject.OnNext(cleared);
+    }
+
+    /// <summary>MPG ownership is connection-scoped. No final MPG:0 is guaranteed on a
+    /// disconnect, and the next controller starts out released.</summary>
+    private void ClearMpgMode()
+    {
+        lock (_gate)
+        {
+            if (!_subject.Value.IsMpgActive)
+                return;
+            var cleared = CloneOf(_subject.Value);
+            cleared.IsMpgActive = false;
+            _subject.OnNext(cleared);
+        }
     }
 
     public void Disconnect()
@@ -1758,6 +1775,7 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             // visible on the next, different controller).
             Capabilities = ControllerCapabilities.Unknown;
             ClearPositionsKnown();
+            ClearMpgMode();
             CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
             ConnectionChanged?.Invoke(this, EventArgs.Empty);
             try

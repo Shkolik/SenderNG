@@ -126,6 +126,7 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     private string _mdiInput = string.Empty;
     private int _mdiHistoryIndex;
     private string _machineState = "Idle";
+    private bool _isMpgLocked;
 
     // Controller-driven file job (grblHAL SD plugin): the file and percent the
     // controller reports while it streams from its own storage. Non-null means the
@@ -268,7 +269,7 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         // machine-state checks only cover that no-program fallback. Buttons stay
         // visible — enablement (CanExecute) is what changes.
         CycleStartCommand = new DelegateCommand(_ => _ = CycleStartAsync(),
-            _ => IsConnected && (IsControllerJobActive
+            _ => !IsMpgLocked && IsConnected && (IsControllerJobActive
                 ? IsMachineState("Hold") // observed handler job: resume only
                 : SessionPaused || (HasProgram && !SessionActive)
                     || (!HasProgram && (IsMachineState("Run") || IsMachineState("Hold")))));
@@ -276,34 +277,34 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         // job indicator (SdStreamFile), not the status word: hold applies until
         // the controller reports Hold, stop applies for the whole job.
         FeedHoldCommand = new DelegateCommand(_ => FeedHold(),
-            _ => (SessionActive && !SessionPaused)
+            _ => !IsMpgLocked && ((SessionActive && !SessionPaused)
                 || (_program?.IsRunning != true && IsMachineState("Run"))
-                || (IsControllerJobActive && !IsMachineState("Hold")));
+                || (IsControllerJobActive && !IsMachineState("Hold"))));
         StopCommand = new DelegateCommand(_ => StopMachine(),
-            _ => IsMachineState("Hold") || IsMachineState("Run") || SessionActive
-                || IsControllerJobActive);
+            _ => !IsMpgLocked && (IsMachineState("Hold") || IsMachineState("Run") || SessionActive
+                || IsControllerJobActive));
         RewindCommand = new DelegateCommand(_ => Rewind(),
-            _ => HasProgram && !SessionActive && !IsControllerJobActive);
+            _ => !IsMpgLocked && HasProgram && !SessionActive && !IsControllerJobActive);
 
         // Load-time tool-change question (the shell card). Answering completes the
         // await in the open-file flow; Cancel is null so the file stays closed.
-        LoadPromptProceedCommand = new DelegateCommand(_ => AnswerToolChangeLoad(CNC.Core.Services.ToolChangeLoadChoice.Proceed));
-        LoadPromptConvertCommand = new DelegateCommand(_ => AnswerToolChangeLoad(CNC.Core.Services.ToolChangeLoadChoice.Convert));
-        LoadPromptCancelCommand = new DelegateCommand(_ => AnswerToolChangeLoad(null));
+        LoadPromptProceedCommand = new DelegateCommand(_ => AnswerToolChangeLoad(CNC.Core.Services.ToolChangeLoadChoice.Proceed), _ => !IsMpgLocked);
+        LoadPromptConvertCommand = new DelegateCommand(_ => AnswerToolChangeLoad(CNC.Core.Services.ToolChangeLoadChoice.Convert), _ => !IsMpgLocked);
+        LoadPromptCancelCommand = new DelegateCommand(_ => AnswerToolChangeLoad(null), _ => !IsMpgLocked);
         // Card Stop: a soft stop — end the run and release the pause hold, leaving the
         // machine where it stands (no reset, no position loss).
         PromptStopCommand = new DelegateCommand(_ => _ = PromptStopAsync(),
-            _ => _program is { IsToolChangePromptVisible: true });
+            _ => !IsMpgLocked && _program is { IsToolChangePromptVisible: true });
         // Status bar buttons (ioSender semantics): Home -> $H, Unlock -> $X, Reset -> realtime 0x18.
         HomeCommand = new DelegateCommand(_ => _ = SendLineAsync("$H", "Home"),
-            _ => !IsControllerJobActive);
+            _ => !IsMpgLocked && !IsControllerJobActive);
         UnlockCommand = new DelegateCommand(_ => _ = SendLineAsync("$X", "Unlock"),
-            _ => !IsControllerJobActive);
+            _ => !IsMpgLocked && !IsControllerJobActive);
         // Check toggles grbl check mode ($C): a dry run that verifies g-code and
         // simulates motion without moving the machine. Enabled only when connected.
         CheckCommand = new DelegateCommand(_ => _ = SendLineAsync("$C", "Check mode toggle"),
-            _ => IsConnected && !IsControllerJobActive);
-        ResetCommand = new DelegateCommand(_ => SendRealtime(GrblRealtime.Reset, "Reset"));
+            _ => !IsMpgLocked && IsConnected && !IsControllerJobActive);
+        ResetCommand = new DelegateCommand(_ => SendRealtime(GrblRealtime.Reset, "Reset"), _ => !IsMpgLocked);
         MdiHistoryPrevCommand = new DelegateCommand(_ => MdiHistoryPrev());
         MdiHistoryNextCommand = new DelegateCommand(_ => MdiHistoryNext());
         // The Machine settings menu entry opens App Settings on the Profiles leaf.
@@ -833,9 +834,20 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
 
     // ---- tool-change cards: the run pause and the load-time question ----
 
+    /// <summary>True while grblHAL reports that the pendant owns controller input.
+    /// Drives the blocking overlay and the command/input gates; never sends anything.</summary>
+    public bool IsMpgLocked => _isMpgLocked;
+
+    /// <summary>True while any full-window interaction lock is in front of the normal UI.
+    /// Only the pendant lock suppresses the tool-change cards; an ordinary prompt keeps
+    /// its own visibility and actions.</summary>
+    public bool IsBlockingOverlayVisible => IsMpgLocked || IsRunPromptVisible || IsLoadPromptVisible;
+
     /// <summary>True while the run is parked at a tool change: the controller is in Hold
-    /// and the line the streamer waits on is a program pause. Drives the shell card.</summary>
-    public bool IsRunPromptVisible => _program is { IsToolChangePromptVisible: true };
+    /// and the line the streamer waits on is a program pause. Drives the shell card.
+    /// MPG mode takes precedence without clearing the pending pause.</summary>
+    public bool IsRunPromptVisible => IsConnected && !IsMpgLocked
+        && _program is { IsToolChangePromptVisible: true };
 
     /// <summary>True when the card's pause is a tool change (a bare M0 pause has no tool).</summary>
     public bool RunPromptHasTool => _program?.PendingToolChange is { HasTool: true };
@@ -887,8 +899,9 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         }
     }
 
-    /// <summary>True while the load-time tool-change question is on screen.</summary>
-    public bool IsLoadPromptVisible => _isLoadPromptVisible;
+    /// <summary>True while the load-time tool-change question is on screen. The awaiting
+    /// question itself is kept while MPG mode is in front and returns when it releases.</summary>
+    public bool IsLoadPromptVisible => !IsMpgLocked && _isLoadPromptVisible;
 
     public string LoadPromptHeadline => LocText.Format("app.toolChange.loadHeadline",
         "{0} tool change(s) in {1}", _loadPromptCount, _loadPromptFileName);
@@ -1200,7 +1213,7 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     /// is <c>IsEnabled = !IsJobRunning</c>). It stays available in Alarm on purpose —
     /// that is where the operator types <c>$X</c>/<c>$H</c> to recover.
     /// </summary>
-    public bool CanSendMdi => !SessionActive && !IsControllerJobActive;
+    public bool CanSendMdi => !IsMpgLocked && !SessionActive && !IsControllerJobActive;
 
     /// <summary>
     /// True while the controller streams a file from its own storage — a job started
@@ -1629,6 +1642,8 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
 
     private async Task SendMdiAsync()
     {
+        if (IsMpgLocked)
+            return;
         var line = MdiInput?.Trim();
         if (string.IsNullOrWhiteSpace(line)) return;
         // Guard before the history/clear side effects so a refused line keeps the
@@ -1798,6 +1813,8 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     /// <summary>Card button → the pending load question (null = cancel).</summary>
     private void AnswerToolChangeLoad(CNC.Core.Services.ToolChangeLoadChoice? choice)
     {
+        if (IsMpgLocked)
+            return;
         _toolChangeAnswer?.TrySetResult(choice);
     }
 
@@ -1807,11 +1824,14 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
             return;
         _isLoadPromptVisible = visible;
         OnPropertyChanged(nameof(IsLoadPromptVisible));
+        OnPropertyChanged(nameof(IsBlockingOverlayVisible));
     }
 
     /// <summary>Tool-change card Stop: the session's soft stop, not a reset.</summary>
     private async Task PromptStopAsync()
     {
+        if (IsMpgLocked)
+            return;
         if (_program is not null)
             await _program.StopAsync();
     }
@@ -2028,6 +2048,7 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         {
             if (IsDemo) SwitchToSerial();
             Grbl.Disconnect();
+            ApplyMpgLock(false);
             Status = LocText.Resolve("app.msg.disconnected", "Disconnected");
         }
         catch (Exception ex) { Status = LocText.Format("app.msg.disconnectFailed", "Disconnect failed: {0}", ex.Message); }
@@ -2035,12 +2056,16 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
 
     private void SendRealtime(byte code, string label)
     {
+        if (IsMpgLocked)
+            return;
         try { Grbl.SendRealtime(code); Status = LocText.Format("app.msg.sent", "{0} sent", label); }
         catch (Exception ex) { Status = LocText.Format("app.msg.failed", "{0} failed: {1}", label, ex.Message); }
     }
 
     private async Task SendLineAsync(string line, string label)
     {
+        if (IsMpgLocked)
+            return;
         try
         {
             await Grbl.SendAsync(line);
@@ -2082,6 +2107,8 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     /// </summary>
     private async Task CycleStartAsync()
     {
+        if (IsMpgLocked)
+            return;
         if (IsControllerJobActive)
         {
             // Observed handler job: Start is resume only (a hold), never a host run —
@@ -2111,6 +2138,8 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     /// <summary>Cycle-bar Feed Hold: pauses the streaming run if one is active, else sends the raw byte.</summary>
     private void FeedHold()
     {
+        if (IsMpgLocked)
+            return;
         if (_program is { IsRunning: true })
             _program.Pause();
         else
@@ -2121,6 +2150,8 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     /// ending the streaming session so it never resumes.</summary>
     private void StopMachine()
     {
+        if (IsMpgLocked)
+            return;
         if (IsControllerJobActive)
         {
             // A controlled stop (0x19) aborts the stream and closes the file: the
@@ -2147,6 +2178,8 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     /// <summary>Rewind the loaded program to the start (local reset, no byte sent - mirrors ioSender RewindFile).</summary>
     private void Rewind()
     {
+        if (IsMpgLocked)
+            return;
         var program = _services.GetService<ProgramViewModel>();
         if (program is null || program.ProgramRows.Count == 0)
         {
@@ -2347,6 +2380,7 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
             OnPropertyChanged(nameof(RunPromptProgress));
             OnPropertyChanged(nameof(RunPromptNote));
             OnPropertyChanged(nameof(HasRunPromptNote));
+            OnPropertyChanged(nameof(IsBlockingOverlayVisible));
             (PromptStopCommand as DelegateCommand)?.RaiseCanExecuteChanged();
         }
         // Pause / resume flips the cycle bar label between Start and Resume.
@@ -2387,7 +2421,39 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         ApplyMachineState(state.Status, state.AlarmCode);
         UpdateSignals(state);
         ApplyControllerJob(state.SdStreamFile, state.SdStreamProgress);
+        ApplyMpgLock(state.IsMpgActive && Grbl.IsConnected);
         ClearTransientErrorOnIdle(state.Status);
+    }
+
+    /// <summary>
+    /// Apply the pendant-owned input state. This only gates the local UI: controller
+    /// telemetry and the console keep running, and releasing MPG sends nothing.
+    /// </summary>
+    private void ApplyMpgLock(bool locked)
+    {
+        if (_isMpgLocked == locked)
+            return;
+
+        _isMpgLocked = locked;
+        OnPropertyChanged(nameof(IsMpgLocked));
+        OnPropertyChanged(nameof(IsBlockingOverlayVisible));
+        OnPropertyChanged(nameof(IsRunPromptVisible));
+        OnPropertyChanged(nameof(RunPromptHasTool));
+        OnPropertyChanged(nameof(RunPromptTitle));
+        OnPropertyChanged(nameof(RunPromptMessage));
+        OnPropertyChanged(nameof(RunPromptProgress));
+        OnPropertyChanged(nameof(RunPromptNote));
+        OnPropertyChanged(nameof(HasRunPromptNote));
+        OnPropertyChanged(nameof(IsLoadPromptVisible));
+        RaiseProgramCommands();
+        (PromptStopCommand as DelegateCommand)?.RaiseCanExecuteChanged();
+        (LoadPromptProceedCommand as DelegateCommand)?.RaiseCanExecuteChanged();
+        (LoadPromptConvertCommand as DelegateCommand)?.RaiseCanExecuteChanged();
+        (LoadPromptCancelCommand as DelegateCommand)?.RaiseCanExecuteChanged();
+        (HomeCommand as DelegateCommand)?.RaiseCanExecuteChanged();
+        (UnlockCommand as DelegateCommand)?.RaiseCanExecuteChanged();
+        (CheckCommand as DelegateCommand)?.RaiseCanExecuteChanged();
+        (ResetCommand as DelegateCommand)?.RaiseCanExecuteChanged();
     }
 
     /// <summary>
@@ -2848,13 +2914,21 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     private void UpdateConnectionState()
     {
         var connected = Grbl.IsConnected;
-        if (!SetField(ref _isConnected, connected))
+        var changed = SetField(ref _isConnected, connected);
+        if (!connected)
+        {
+            ApplyMpgLock(false);
+            ClearControllerJob();
+        }
+        if (!changed)
             return;
 
         OnPropertyChanged(nameof(MachineStateDisplay));
         OnPropertyChanged(nameof(IsCheckMode));
         OnPropertyChanged(nameof(StateBrush));
         OnPropertyChanged(nameof(StateForeground));
+        OnPropertyChanged(nameof(IsRunPromptVisible));
+        OnPropertyChanged(nameof(IsBlockingOverlayVisible));
         OnPropertyChanged(nameof(Title));
         OnPropertyChanged(nameof(CanConnect));
         OnPropertyChanged(nameof(ShowDisconnect));
@@ -2862,8 +2936,6 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         (DisconnectCommand as DelegateCommand)?.RaiseCanExecuteChanged();
         (CheckCommand as DelegateCommand)?.RaiseCanExecuteChanged();
         RaiseProgramCommands(); // Start is gated on IsConnected
-        if (!connected)
-            ClearControllerJob();
         if (!connected)
             Status = LocText.Resolve("app.msg.connectionLost", "Controller disconnected — check the cable and reconnect");
     }

@@ -476,4 +476,58 @@ public class KeymapDispatcherHeadlessTests
         window.KeyPressQwerty(PhysicalKey.F2, RawInputModifiers.Control);
         Assert.Equal(["commit", "run"], order); // modified F-keys stay keymap gestures
     }
+
+    [AvaloniaFact]
+    public void Dispatcher_suppresses_shortcuts_and_macros_while_input_is_blocked()
+    {
+        var macros = 0;
+        var service = MakeService();
+        var window = new Window();
+        window.Show();
+        using var dispatcher = new KeymapDispatcher(
+            window, new KeymapController(service), _ => null,
+            _ => { macros++; return true; });
+        dispatcher.SetInputBlocked(true);
+
+        window.KeyPressQwerty(PhysicalKey.W, RawInputModifiers.Control);
+        window.KeyReleaseQwerty(PhysicalKey.W, RawInputModifiers.Control);
+        window.KeyPressQwerty(PhysicalKey.F1, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.F1, RawInputModifiers.None);
+        Assert.Equal(0, _down);
+        Assert.Equal(0, _up);
+        Assert.Equal(0, macros);
+
+        dispatcher.SetInputBlocked(false);
+        window.KeyPressQwerty(PhysicalKey.W, RawInputModifiers.Control);
+        window.KeyReleaseQwerty(PhysicalKey.W, RawInputModifiers.Control);
+        window.KeyPressQwerty(PhysicalKey.F1, RawInputModifiers.None);
+        Assert.Equal(1, _down);
+        Assert.Equal(1, _up);
+        Assert.Equal(1, macros);
+    }
+
+    [AvaloniaFact]
+    public void Input_block_releases_a_held_action_and_requires_fresh_key_presses()
+    {
+        var service = MakeService();
+        var window = new Window();
+        window.Show();
+        using var dispatcher = new KeymapDispatcher(window, new KeymapController(service), _ => null);
+
+        window.KeyPressQwerty(PhysicalKey.W, RawInputModifiers.Control);
+        Assert.Equal(1, _down);
+
+        dispatcher.SetInputBlocked(true);
+        Assert.Equal(1, _up); // an active hold/jog releases at the lock boundary
+        window.KeyPressQwerty(PhysicalKey.W, RawInputModifiers.Control); // auto-repeat while blocked
+        dispatcher.SetInputBlocked(false);
+        window.KeyPressQwerty(PhysicalKey.W, RawInputModifiers.Control); // still held across the lock
+        Assert.Equal(1, _down);
+
+        window.KeyReleaseQwerty(PhysicalKey.W, RawInputModifiers.Control);
+        window.KeyPressQwerty(PhysicalKey.W, RawInputModifiers.Control);
+        window.KeyReleaseQwerty(PhysicalKey.W, RawInputModifiers.Control);
+        Assert.Equal(2, _down);
+        Assert.Equal(2, _up);
+    }
 }

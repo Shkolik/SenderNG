@@ -404,6 +404,7 @@
     "module.converters.toolChangePause": "Pause at tool change (M0 instead of M6 - runs on any grbl)",
     "app.cycle.resume": "Resume",
     "app.toolChange.pause": "Program pause",
+    "app.mpgLocked.message": "MPG-Modus ist aktiv – das Handrad steuert die Maschine. Beenden Sie den MPG-Modus, um fortzufahren.",
     "module.program.useToolSetter": "Use tool setter after tool change",
     "module.program.setterX": "Setter X",
     "module.program.setterY": "Setter Y",

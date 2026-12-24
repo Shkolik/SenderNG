@@ -86,6 +86,11 @@ public class MachineState
     public bool Flood { get; set; }
     public bool Mist { get; set; }
 
+    /// <summary>True while grblHAL reports that the MPG/pendant stream owns controller input
+    /// (<c>MPG:1</c>). Absence of the optional field does not release it; only an explicit
+    /// <c>MPG:0</c>, a disconnect or a new connection resets it.</summary>
+    public bool IsMpgActive { get; set; }
+
     // Accessory state from the grblHAL 'A:' field (classic grbl has no field).
     public bool IsToolChanging { get; set; }
     public SpindleDirection SpindleState { get; set; } = SpindleDirection.Off;

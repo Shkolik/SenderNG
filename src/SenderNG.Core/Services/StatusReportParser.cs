@@ -47,7 +47,7 @@ namespace CNC.Core.Services;
 ///   - Probe completion:  <c>[PRB:x,y,z:1]</c> and <c>[PRB:x,y,z:0]</c>
 ///   - Status report:     <c>&lt;Idle|WPos:1,2,3|FS:120,8000|Ov:100,100,100|...&gt;</c>
 ///     with the <c>WPos:</c> / <c>MPos:</c> / <c>FS:</c> / <c>Ov:</c> / <c>Pn:</c> /
-///     <c>A:</c> / <c>WCS:</c> fields.
+///     <c>A:</c> / <c>MPG:</c> / <c>WCS:</c> fields.
 ///
 /// grblHAL accessory state (<c>A:</c>) drives Flood/Mist/spindle — see
 /// ioSender GrblViewModel.cs (~964) for the upstream semantics. Classic grbl 1.1
@@ -80,12 +80,10 @@ public static class StatusReportParser
 
         var body = line[5..^1];
         var colon = body.LastIndexOf(':');
-        // grblHAL ends [PRB:...] with 1 (success) or 0 (fail) — an integer,
-        // not a .NET bool literal, so bool.TryParse would silently treat both
-        // as failure. Parse it explicitly.
-        var ok = false;
-        if (colon > 0 && body[(colon + 1)..].Trim() is "1")
-            ok = true;
+        // grblHAL ends [PRB:...] with 1 (success) or 0 (fail).
+        var ok = colon > 0
+            && int.TryParse(body[(colon + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var code)
+            && code == 1;
 
         var pos = (colon > 0 ? body[..colon] : body).Split(',');
         if (state.ProbePosition is null || state.ProbePosition.Length != state.Positions.Length)
@@ -223,6 +221,15 @@ public static class StatusReportParser
             else if (field.StartsWith("A:", StringComparison.Ordinal))
             {
                 ApplyAccessoryField(field[2..], state);
+            }
+            else if (field.StartsWith("MPG:", StringComparison.Ordinal))
+            {
+                // The field is optional and only appears in selected reports. Keep the last
+                // explicit value across reports that omit it, otherwise a partial report
+                // could unlock the shell while the pendant still owns controller input.
+                if (int.TryParse(field[4..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var mpg)
+                    && mpg is 0 or 1)
+                    state.IsMpgActive = mpg == 1;
             }
             else if (field.StartsWith("WCS:", StringComparison.Ordinal))
             {

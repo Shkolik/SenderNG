@@ -57,7 +57,10 @@ public partial class MainWindow : Window
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
         if (_viewModel is not null)
+        {
             _viewModel.FocusMdiRequested -= OnFocusMdi;
+            _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        }
 
         _dispatcher?.Dispose();
         _dispatcher = null;
@@ -67,12 +70,20 @@ public partial class MainWindow : Window
             return;
 
         _viewModel.FocusMdiRequested += OnFocusMdi;
+        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         if (_viewModel.Hotkeys is { } hotkeys)
         {
             AppHotkeys.Current = hotkeys;
             _dispatcher = new KeymapDispatcher(this, new KeymapController(hotkeys), _viewModel.ModuleIdForView,
                 _viewModel.TryRunMacroShortcut, CommitMacroEditorEdits);
+            _dispatcher.SetInputBlocked(_viewModel.IsMpgLocked);
         }
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainViewModel.IsMpgLocked))
+            _dispatcher?.SetInputBlocked(_viewModel?.IsMpgLocked == true);
     }
 
     private void OnFocusMdi(object? sender, EventArgs e)

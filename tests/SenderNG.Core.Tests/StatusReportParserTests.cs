@@ -267,4 +267,71 @@ public class StatusReportParserTests
         Assert.Null(state.SdStreamFile);
         Assert.Null(state.SdStreamProgress);
     }
+
+    [Fact]
+    public void Mpg_mode_is_sticky_until_an_explicit_release()
+    {
+        var state = new MachineState(3);
+        Assert.False(state.IsMpgActive);
+
+        Assert.True(StatusReportParser.Parse("<Idle|WPos:1,2,3|MPG:1|FS:0,0>", state));
+        Assert.True(state.IsMpgActive);
+        Assert.Equal(1, state.Positions[0]);
+
+        // MPG: is optional in ordinary status reports. Their absence must not unlock.
+        Assert.True(StatusReportParser.Parse("<Idle|MPos:2,3,4|FS:0,0>", state));
+        Assert.True(state.IsMpgActive);
+        Assert.Equal(2, state.MachinePositions![0]);
+
+        Assert.True(StatusReportParser.Parse("<Idle|WPos:5,6,7|MPG:0>", state));
+        Assert.False(state.IsMpgActive);
+        Assert.Equal(5, state.Positions[0]);
+
+        Assert.True(StatusReportParser.Parse("<Idle|WPos:8,9,10>", state));
+        Assert.False(state.IsMpgActive);
+    }
+
+    [Theory]
+    [InlineData("MPG:")]
+    [InlineData("MPG:2")]
+    [InlineData("MPG:true")]
+    public void Malformed_mpg_values_leave_the_last_valid_state_unchanged(string field)
+    {
+        var active = new MachineState(3) { IsMpgActive = true };
+        Assert.True(StatusReportParser.Parse($"<Idle|WPos:0,0,0|{field}>", active));
+        Assert.True(active.IsMpgActive);
+
+        var released = new MachineState(3);
+        Assert.True(StatusReportParser.Parse($"<Idle|WPos:0,0,0|{field}>", released));
+        Assert.False(released.IsMpgActive);
+    }
+
+    [Theory]
+    [InlineData("MPG:01", true)]
+    [InlineData("MPG:+1", true)]
+    [InlineData("MPG:00", false)]
+    [InlineData("MPG:-0", false)]
+    public void Numeric_mpg_values_are_parsed_normally(string field, bool expected)
+    {
+        var state = new MachineState(3) { IsMpgActive = !expected };
+
+        Assert.True(StatusReportParser.Parse($"<Idle|WPos:0,0,0|{field}>", state));
+        Assert.Equal(expected, state.IsMpgActive);
+    }
+
+    [Theory]
+    [InlineData("[PRB:1.5,2,3:01]", true)]
+    [InlineData("[PRB:1.5,2,3:+1]", true)]
+    [InlineData("[PRB:1.5,2,3:0]", false)]
+    [InlineData("[PRB:1.5,2,3:-0]", false)]
+    [InlineData("[PRB:1.5,2,3:2]", false)]
+    [InlineData("[PRB:1.5,2,3:true]", false)]
+    public void Numeric_probe_result_uses_one_for_success(string report, bool expected)
+    {
+        var state = new MachineState(3);
+
+        Assert.True(StatusReportParser.Parse(report, state));
+        Assert.Equal(1.5, state.ProbePosition![0]);
+        Assert.Equal(expected, state.ProbeSuccess);
+    }
 }
