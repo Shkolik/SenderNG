@@ -80,6 +80,15 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
     // The channel that owns the transport: a stale channel disposed after a
     // reconnect must not tear down the new session's channel.
     private ByteChannel? _byteChannelOwner;
+    // Serializes the poller's "may I write '?'" check + write with the byte
+    // channel's flag change, so no poll byte can go out after the handover.
+    private readonly object _handoverGate = new();
+    // A poll reply ('?' -> status line) can be in flight when the byte channel
+    // opens. Drain inbound bytes until the line stays quiet for one full window
+    // before letting the binary protocol read (capped so a noisy line cannot
+    // block the upload forever).
+    private static readonly TimeSpan ByteSessionQuietWindow = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan ByteSessionQuiesceLimit = TimeSpan.FromSeconds(2);
     private int _disconnecting;
     private int _pollIntervalMs = 200;
     private int _healthCheckIntervalMs = 1000;
@@ -532,20 +541,24 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
 
         // Re-check right before writing: a byte-channel handover may have started
         // after the guard at the top of this tick; a '?' inside a binary frame
-        // would corrupt the transfer.
-        if (_pollerSuspended || Volatile.Read(ref _byteChannelActive) != 0)
-            return;
+        // would corrupt the transfer. The handover sets its flag under this same
+        // gate, so there is no gap between the check and the write.
+        lock (_handoverGate)
+        {
+            if (_pollerSuspended || Volatile.Read(ref _byteChannelActive) != 0)
+                return;
 
-        try
-        {
-            _transport.WriteByte(0x3F); // '?' - realtime status request
-        }
-        catch
-        {
-            // A failed status write can be a transient adapter hiccup; only treat
-            // it as a disconnect when the transport confirms the connection is gone.
-            if (_transport is IPortPresenceCheck present && !present.IsPortPresent())
-                HandleDisconnect(session);
+            try
+            {
+                _transport.WriteByte(0x3F); // '?' - realtime status request
+            }
+            catch
+            {
+                // A failed status write can be a transient adapter hiccup; only treat
+                // it as a disconnect when the transport confirms the connection is gone.
+                if (_transport is IPortPresenceCheck present && !present.IsPortPresent())
+                    HandleDisconnect(session);
+            }
         }
     }
 
@@ -1014,7 +1027,10 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
     /// suspended and the line reader stopped (and awaited) so exactly one owner
     /// reads the transport; disposing the channel restores both and asks for a
     /// fresh status report so the DRO recovers immediately. Refused while a
-    /// command is pending — its reply would be eaten by the caller.
+    /// command is pending — its reply would be eaten by the caller. Before
+    /// returning it drains the line until quiet: a '?' written just before the
+    /// handover can still produce a status report, and that report must not be
+    /// read as the first binary reply.
     /// </summary>
     public async Task<IGrblByteChannel?> OpenByteChannelAsync(CancellationToken cancellationToken = default)
     {
@@ -1023,8 +1039,11 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
         ThrowIfControllerJobActive();
         if (_transport is not IGrblByteTransport byteTransport)
             return null;
-        if (Interlocked.CompareExchange(ref _byteChannelActive, 1, 0) != 0)
-            throw new InvalidOperationException("A raw byte session is already in progress.");
+        lock (_handoverGate)
+        {
+            if (Interlocked.CompareExchange(ref _byteChannelActive, 1, 0) != 0)
+                throw new InvalidOperationException("A raw byte session is already in progress.");
+        }
 
         lock (_gate)
         {
@@ -1036,7 +1055,8 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             }
         }
 
-        _pollerSuspended = true;
+        lock (_handoverGate)
+            _pollerSuspended = true;
         var readLoop = _readLoopCts;
         readLoop?.Cancel();
         var consumer = _consumerTask;
@@ -1081,9 +1101,54 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             _readLoopCts = null;
 
         byteTransport.DiscardInput();
+        // A '?' written just before the handover gets its status report a few
+        // milliseconds later — after the discard above. That report would then
+        // be read as the answer to the first YModem frame (the header) and every
+        // retry would poison the receiver further. Wait for a quiet window and
+        // drop whatever came in before handing the transport to the protocol.
+        try
+        {
+            await QuiesceByteSessionAsync(byteTransport, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // The reader was already stopped for the handover: restore it so the
+            // session is not left with nobody draining the port.
+            Interlocked.Exchange(ref _byteChannelActive, 0);
+            _pollerSuspended = false;
+            if (_cts is { } session && IsConnected && !session.IsCancellationRequested)
+                StartConsumer(session);
+            throw;
+        }
+        byteTransport.DiscardInput();
         var channel = new ByteChannel(this, byteTransport);
         _byteChannelOwner = channel;
         return channel;
+    }
+
+    /// <summary>
+    /// Drains inbound bytes until the line has been quiet for
+    /// <see cref="ByteSessionQuietWindow"/>, or <see cref="ByteSessionQuiesceLimit"/>
+    /// passes. Used at the byte-channel handover to shed a status report that a
+    /// '?' written just before the handover was still producing.
+    /// </summary>
+    private static async Task QuiesceByteSessionAsync(IGrblByteTransport transport, CancellationToken ct)
+    {
+        var deadline = DateTime.UtcNow.Add(ByteSessionQuiesceLimit);
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            var remaining = deadline - DateTime.UtcNow;
+            if (remaining <= TimeSpan.Zero)
+                return;
+            var window = remaining < ByteSessionQuietWindow ? remaining : ByteSessionQuietWindow;
+            var stale = await transport.ReadByteAsync(window, ct).ConfigureAwait(false);
+            if (stale < 0)
+            {
+                ct.ThrowIfCancellationRequested();
+                return;
+            }
+        }
     }
 
     private void CloseByteChannel(ByteChannel channel)
@@ -1099,7 +1164,8 @@ public class RealGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             try { byteTransport.DiscardInput(); } catch { /* best effort */ }
         }
 
-        _pollerSuspended = false;
+        lock (_handoverGate)
+            _pollerSuspended = false;
         var session = _cts;
         if (session is null || !IsConnected || session.IsCancellationRequested)
             return;

@@ -34,6 +34,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 */
 
+using System.Threading.Channels;
 using CNC.Core.Abstractions;
 using CNC.Core.Services;
 
@@ -137,6 +138,96 @@ public class ByteChannelTests
 
         transport.Enqueue("ok");
         await exchange;
+    }
+
+    /// <summary>
+    /// Fake transport whose raw byte reads wait for a byte (or the timeout) like
+    /// the real transports, instead of returning -1 at once. That is what makes
+    /// the handover's quiet-window drain observable in a test.
+    /// </summary>
+    private sealed class WaitingByteTransport(FakeGrblTransport inner) : IGrblByteTransport, IPortPresenceCheck
+    {
+        private readonly Channel<byte> _bytes = Channel.CreateUnbounded<byte>();
+
+        public Action? OnDiscard { get; set; }
+
+        public void EnqueueByte(byte value) => _bytes.Writer.TryWrite(value);
+
+        public bool IsOpen => inner.IsOpen;
+        public bool ResetsOnOpen => inner.ResetsOnOpen;
+        public void Open(string target, int baudRate, ConnectResetMode resetMode = ConnectResetMode.None) =>
+            inner.Open(target, baudRate, resetMode);
+        public Task OpenAsync(string target, int baudRate, ConnectResetMode resetMode = ConnectResetMode.None)
+        {
+            inner.Open(target, baudRate, resetMode);
+            return Task.CompletedTask;
+        }
+        public void Close() => inner.Close();
+        public Task WriteLineAsync(string line) => inner.WriteLineAsync(line);
+        public void WriteByte(byte b) => inner.WriteByte(b);
+        public Task<string?> ReadLineAsync(CancellationToken ct) => inner.ReadLineAsync(ct);
+        public Task WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default) =>
+            inner.WriteAsync(data, cancellationToken);
+
+        public async Task<int> ReadByteAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(timeout);
+            try
+            {
+                return await _bytes.Reader.ReadAsync(deadline.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return -1;
+            }
+        }
+
+        public void DiscardInput()
+        {
+            while (_bytes.Reader.TryRead(out _))
+            {
+                // discard
+            }
+            inner.DiscardInput();
+            var onDiscard = OnDiscard;
+            if (onDiscard is not null)
+            {
+                OnDiscard = null;
+                onDiscard();
+            }
+        }
+
+        public bool IsPortPresent() => true;
+        public void Dispose() => inner.Dispose();
+    }
+
+    [Fact]
+    public async Task A_status_report_that_arrives_after_the_handover_does_not_leak_into_the_byte_session()
+    {
+        // The poll timer can write '?' right before OpenByteChannelAsync and its
+        // status report lands a few ms later — after the handover's discard. The
+        // upload then reads '<' instead of the YModem header ACK, retries the
+        // header ten times and leaves the receiver wedged. Drain until quiet
+        // before handing the stream over.
+        var inner = new FakeGrblTransport();
+        var transport = new WaitingByteTransport(inner);
+        using var svc = new RealGrblService(transport) { PollIntervalMs = 50 };
+        await svc.ConnectAsync("fake");
+
+        transport.OnDiscard = () => _ = Task.Run(async () =>
+        {
+            await Task.Delay(20);
+            transport.EnqueueByte((byte)'<');
+        });
+
+        var channel = await svc.OpenByteChannelAsync(Ct);
+        Assert.NotNull(channel);
+
+        // The late status-report byte was drained by the handover, so the first
+        // byte the binary protocol reads is the one that arrives afterwards.
+        Assert.Equal(-1, await channel!.ReadByteAsync(TimeSpan.FromMilliseconds(700), Ct));
+        await channel.DisposeAsync();
     }
 
     private static async Task WaitUntil(Func<bool> condition, int timeoutMs = 3000)
