@@ -38,6 +38,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 */
 
+using Avalonia;
 using Avalonia.Controls;
 
 namespace SenderNG.Modules.Fixed;
@@ -45,4 +46,21 @@ namespace SenderNG.Modules.Fixed;
 public partial class OffsetsView : UserControl
 {
     public OffsetsView() => InitializeComponent();
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        // The view is cached and reattached each time its flyout opens. Offsets can
+        // change on the controller behind Sender's back (a grblHAL keypad plugin
+        // writes G10 directly and publishes no snapshot), so re-read $# on opening.
+        if (DataContext is OffsetsViewModel vm)
+            _ = vm.ActivateAsync();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        if (DataContext is OffsetsViewModel vm)
+            vm.Deactivate();
+        base.OnDetachedFromVisualTree(e);
+    }
 }

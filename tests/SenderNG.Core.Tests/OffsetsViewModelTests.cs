@@ -160,6 +160,28 @@ public sealed class OffsetsViewModelTests
     }
 
     [Fact]
+    public async Task Refresh_command_reloads_offsets_changed_outside_sender()
+    {
+        // A grblHAL keypad plugin writes the controller's offset table directly.
+        // It publishes no snapshot, so Sender's cached table stays stale until it
+        // explicitly re-reads $# from the controller.
+        var grbl = new RefreshableGrblStub();
+        var vm = new OffsetsViewModel(grbl, MakeSettings());
+        var row = Assert.Single(vm.Rows, x => x.Code == "G54");
+        Assert.Equal("0", row.Cells[0].Value);
+
+        grbl.SetBoardOffset("G54", 0, 26.172);
+        grbl.SetBoardOffset("G54", 1, 21.852);
+        Assert.Equal("0", row.Cells[0].Value); // still the cached editor snapshot
+
+        vm.RefreshCommand.Execute(null);
+        await WaitUntilAsync(() => grbl.RefreshCalls == 1 && row.Cells[0].Value == "26.172");
+
+        Assert.Equal(1, grbl.RefreshCalls);
+        Assert.Equal(["26.172", "21.852", "0"], row.Values);
+    }
+
+    [Fact]
     public void Offset_row_cells_proxy_to_values_both_ways()
     {
         // MVVM plumbing: the view binds TextBoxes to the cell's Value; the cell
@@ -825,5 +847,56 @@ public sealed class OffsetsViewModelTests
         public void Disconnect() { }
         public void SendRealtime(byte code) { }
         public Task SendAsync(string line) => Task.CompletedTask;
+    }
+
+    /// <summary>Controller double whose board-side table changes out of band.
+    /// Only an explicit RefreshWorkParametersAsync publishes the new snapshot,
+    /// mirroring the real $# re-read.</summary>
+    private sealed class RefreshableGrblStub : IGrblService
+    {
+        private readonly System.Reactive.Subjects.BehaviorSubject<MachineState> _state = new(new MachineState(3));
+        private readonly System.Reactive.Subjects.BehaviorSubject<WorkParameters> _parameters =
+            new(WorkParameters.CreateDefault(3, 2));
+
+        public bool IsConnected => true;
+        public ControllerCapabilities Capabilities { get; } = new()
+        {
+            IsKnown = true,
+            IsGrblHAL = true,
+            NumAxes = 3,
+            NumTools = 2,
+        };
+
+        public int RefreshCalls { get; private set; }
+        public IObservable<MachineState> State => _state;
+        public IObservable<WorkParameters> WorkParametersChanges => _parameters;
+        public WorkParameters WorkParameters => _parameters.Value;
+        private WorkParameters Board { get; set; } = WorkParameters.CreateDefault(3, 2);
+
+        public void SetBoardOffset(string code, int axis, double value)
+        {
+            var board = Board.Clone();
+            board.CoordinateSystems.Single(x => x.Code == code).Values[axis] = value;
+            Board = board;
+        }
+
+        public Task RefreshWorkParametersAsync()
+        {
+            RefreshCalls++;
+            _parameters.OnNext(Board.Clone());
+            return Task.CompletedTask;
+        }
+
+        public Task ConnectAsync(string port) => Task.CompletedTask;
+        public void Disconnect() { }
+        public void SendRealtime(byte code) { }
+        public Task SendAsync(string line) => Task.CompletedTask;
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        for (var i = 0; i < 200 && !condition(); i++)
+            await Task.Delay(10);
+        Assert.True(condition());
     }
 }

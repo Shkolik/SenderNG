@@ -217,6 +217,10 @@ public sealed class OffsetsViewModel : ViewModelBase
     private bool _controllerJob;
     private string _controllerKey = "unknown";
     private int _visibleTools = 8;
+    private Task? _refreshTask;
+    private bool _refreshRequested;
+    private bool _isViewActive;
+    private double[]? _lastWorkOffsets;
 
     public OffsetsViewModel(IGrblService grbl, SettingsService settingsService)
     {
@@ -237,7 +241,7 @@ public sealed class OffsetsViewModel : ViewModelBase
         // Initial selection is programmatic — never sends an activation.
         if (SetField(ref _selectedOffset, Rows.FirstOrDefault()?.Code ?? "G54"))
             OnPropertyChanged(nameof(SelectedRow));
-        RefreshCommand = new DelegateCommand(_ => Refresh());
+        RefreshCommand = new DelegateCommand(_ => _ = RefreshFromControllerAsync());
         SetAxisCommand = new DelegateCommand(p => _ = SetAxisAsync(p));
         GetCurrentPositionCommand = new DelegateCommand(_ => GetCurrentPosition());
         ClearAllCommand = new DelegateCommand(_ => ClearAll());
@@ -542,6 +546,22 @@ public sealed class OffsetsViewModel : ViewModelBase
         }
         // grblHAL reports WCS: in every status report — the live active system.
         FollowControllerActiveSystem(state.ActiveCoordinateSystem);
+        TrackWorkOffsets(state.WorkOffsets);
+    }
+
+    /// <summary>WCO is the only status field that moves when a firmware plugin changes
+    /// the active work offset (it reports no table). Use a change as the cue to re-read
+    /// <c>$#</c> while the offsets widget is open; a change alone does not say which
+    /// coordinate system changed. Updates the baseline even while hidden so reopening
+    /// is driven by ActivateAsync, not by stale history.</summary>
+    private void TrackWorkOffsets(double[]? workOffsets)
+    {
+        if (workOffsets is null)
+            return;
+        var changed = _lastWorkOffsets is null || !workOffsets.SequenceEqual(_lastWorkOffsets);
+        _lastWorkOffsets = (double[])workOffsets.Clone();
+        if (changed && _isViewActive)
+            _ = RefreshFromControllerAsync();
     }
 
     /// <summary>Moves the editor selection to the controller's active coordinate
@@ -562,6 +582,61 @@ public sealed class OffsetsViewModel : ViewModelBase
     {
         ApplySnapshot(_grbl.WorkParameters);
         Status = LocText.Resolve("module.offsets-table.refreshed", "Offsets refreshed");
+    }
+
+    /// <summary>The offsets widget was shown: reload the table from the controller
+    /// and watch the reported WCO while it stays open, since an active offset can
+    /// change on the controller without any work-parameters snapshot.</summary>
+    public Task ActivateAsync()
+    {
+        _isViewActive = true;
+        _lastWorkOffsets = _lastState.WorkOffsets is { } workOffsets ? (double[])workOffsets.Clone() : null;
+        return RefreshFromControllerAsync();
+    }
+
+    /// <summary>The offsets widget was hidden. External changes no longer trigger a
+    /// read; reopening will fetch the current table anyway.</summary>
+    public void Deactivate() => _isViewActive = false;
+
+    /// <summary>
+    /// Re-reads the controller's work-coordinate table (<c>$#</c>) and applies the
+    /// published snapshot to the editor. Firmware plugins (e.g. a grblHAL keypad)
+    /// write offsets without Sender seeing a command or a snapshot, so the offsets
+    /// widget calls this whenever it opens. A request made while a read is in flight
+    /// queues one follow-up read so the newest change is never answered by an older
+    /// snapshot. Failures are non-fatal and keep the last snapshot.
+    /// </summary>
+    public Task RefreshFromControllerAsync()
+    {
+        if (!_grbl.IsConnected)
+            return Task.CompletedTask;
+        _refreshRequested = true;
+        if (_refreshTask is { IsCompleted: false })
+            return _refreshTask;
+        return _refreshTask = RefreshFromControllerCoreAsync();
+    }
+
+    private async Task RefreshFromControllerCoreAsync()
+    {
+        try
+        {
+            while (_refreshRequested)
+            {
+                _refreshRequested = false;
+                try
+                {
+                    await _grbl.RefreshWorkParametersAsync();
+                }
+                catch
+                {
+                    // Non-fatal: a failed read keeps the last published snapshot.
+                }
+            }
+        }
+        finally
+        {
+            _refreshTask = null;
+        }
     }
 
     private async Task SetAxisAsync(object? parameter)
