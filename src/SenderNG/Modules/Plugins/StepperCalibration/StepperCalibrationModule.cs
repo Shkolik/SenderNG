@@ -61,10 +61,12 @@ public class StepperCalibrationModule : IModule, IModuleSettingsProvider, ILocal
         {
             ["module.stepper-calibration.name"] = "Stepper calibration",
             ["module.stepper-calibration.distance"] = "Distance",
+            ["module.stepper-calibration.feedRate"] = "Feed rate",
             ["module.stepper-calibration.axis"] = "Axis",
             ["module.stepper-calibration.measured"] = "Measured distance",
-            ["module.stepper-calibration.backlash"] = "Backlash",
+            ["module.stepper-calibration.backlash"] = "Measured backlash",
             ["module.stepper-calibration.currentSteps"] = "Current steps",
+            ["module.stepper-calibration.currentBacklash"] = "Current backlash",
             ["module.stepper-calibration.newSteps"] = "New steps",
             ["module.stepper-calibration.next"] = "Next",
             ["module.stepper-calibration.back"] = "Back",
@@ -72,6 +74,8 @@ public class StepperCalibrationModule : IModule, IModuleSettingsProvider, ILocal
             ["module.stepper-calibration.stop"] = "Stop",
             ["module.stepper-calibration.newCalibration"] = "New calibration",
             ["module.stepper-calibration.instructions"] = "New calibration. Select axis and enter how far it should move.",
+            ["module.stepper-calibration.invalidFeedRate"] = "Enter a feed rate greater than 0.",
+            ["module.stepper-calibration.readyToSave"] = "Calibration ready. Press Save to write the new steps/mm to the controller.",
         };
 
     public void RegisterServices(IServiceCollection services) =>
@@ -87,27 +91,51 @@ public class StepperCalibrationModule : IModule, IModuleSettingsProvider, ILocal
         yield return new ModuleSettingField(
             "Distance",
             () => _settingsService is null
-                ? 100d
+                ? StepperCalibrationSettings.DefaultDistance
                 : StepperCalibrationSettingsStore.Load(_settingsService.Load()).Distance,
             value =>
             {
-                if (_settingsService is not { } service)
+                if (!double.IsFinite(value) || value == 0)
                     return;
-                try
-                {
-                    var profile = service.Load();
-                    StepperCalibrationSettingsStore.Save(profile,
-                        new StepperCalibrationSettings { Distance = value });
-                    service.Save(profile);
-                }
-                catch
-                {
-                    // Best-effort persistence; the field value still applies for the session.
-                }
+                UpdateStored(settings => settings.Distance = value);
             },
             key: "module.stepper-calibration.distance",
             unitKey: "common.mm",
             unit: "mm");
+
+        yield return new ModuleSettingField(
+            "Feed rate",
+            () => _settingsService is null
+                ? StepperCalibrationSettings.DefaultFeedRate
+                : StepperCalibrationSettingsStore.Load(_settingsService.Load()).FeedRate,
+            value =>
+            {
+                if (!double.IsFinite(value) || value <= 0)
+                    return;
+                UpdateStored(settings => settings.FeedRate = value);
+            },
+            key: "module.stepper-calibration.feedRate",
+            unitKey: "common.mmMin",
+            unit: "mm/min");
+    }
+
+    // Load-modify-save so editing one field never resets the other to its default.
+    private void UpdateStored(Action<StepperCalibrationSettings> update)
+    {
+        if (_settingsService is not { } service)
+            return;
+        try
+        {
+            var profile = service.Load();
+            var settings = StepperCalibrationSettingsStore.Load(profile);
+            update(settings);
+            StepperCalibrationSettingsStore.Save(profile, settings);
+            service.Save(profile);
+        }
+        catch
+        {
+            // Best-effort persistence; the field value still applies for the session.
+        }
     }
 
     public void AttachServices(IServiceProvider services) =>

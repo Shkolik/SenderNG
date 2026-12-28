@@ -51,15 +51,22 @@ public enum StepperCalibrationStep { Setup, MeasureForward, MeasureBacklash, Don
 /// <summary>
 /// Stepper calibration wizard: measures the real distance travelled for a commanded
 /// move and solves the board's steps/mm. All logic lives here (no Core runner); the
-/// resolution formula and G21G91G0 move pattern derive from Io Engineering's BSD-3
+/// resolution formula and G21G91 move pattern derive from Io Engineering's BSD-3
 /// StepperCalibrationWizard, with a measured backlash step replacing its hardcoded
-/// 0.5 mm overshoot.
+/// 0.5 mm overshoot. Moves are G1 at the feed rate from App Settings so the operator
+/// can keep them slow enough to measure safely.
 /// </summary>
 public sealed class StepperCalibrationViewModel : ViewModelBase, IAsyncDialogClosing
 {
     private const int StepsBase = 100;
     private const int BacklashBase = 160;
     private const int MaxTravelBase = 130;
+    private const int HardLimitsBase = 21;
+    private const int HomingCycleBase = 22;
+    private const int HomingDirectionBase = 23;
+    private const int HomingPulloffBase = 27;
+    private const int AxisHomingPulloffBase = 290;
+    private const int HomingForceSetOriginBit = 3;
     private static readonly TimeSpan MoveTimeout = TimeSpan.FromSeconds(120);
 
     private readonly IGrblService _grbl;
@@ -71,6 +78,7 @@ public sealed class StepperCalibrationViewModel : ViewModelBase, IAsyncDialogClo
     private GrblSettingsSnapshot? _snapshot;
     private ModalState? _modalOnOpen;
     private bool _aborted;
+    private bool _refreshing;
 
     public StepperCalibrationViewModel(IGrblService grbl, IGrblSettingsProvider provider,
         GrblInfoState info, SettingsService settings, LocalizationService localization)
@@ -83,12 +91,14 @@ public sealed class StepperCalibrationViewModel : ViewModelBase, IAsyncDialogClo
 
         var count = Math.Clamp(_info.NumAxes, 1, _info.AxisLetters.Length);
         Axes = _info.AxisLetters[..count].Select(c => c.ToString()).ToList();
-        Distance = StepperCalibrationSettingsStore.Load(_settings.Load()).Distance;
+        var stored = StepperCalibrationSettingsStore.Load(_settings.Load());
+        Distance = stored.Distance;
+        FeedRate = stored.FeedRate;
 
         NextCommand = new DelegateCommand(_ => _ = NextAsync(), _ => CanAdvance);
         SaveCommand = new DelegateCommand(_ => _ = SaveAsync(), _ => CanSave);
         StopCommand = new DelegateCommand(_ => _ = StopAsync(), _ => IsMoving);
-        NewCommand = new DelegateCommand(_ => NewCalibration(), _ => IsDone);
+        NewCommand = new DelegateCommand(_ => _ = NewCalibrationAsync(), _ => IsDone && !_refreshing);
 
         _ = InitializeAsync();
     }
@@ -113,7 +123,7 @@ public sealed class StepperCalibrationViewModel : ViewModelBase, IAsyncDialogClo
     public string SelectedAxisLetter =>
         SelectedAxis >= 0 && SelectedAxis < Axes.Count ? Axes[SelectedAxis] : "X";
 
-    private double _distance = 100;
+    private double _distance = StepperCalibrationSettings.DefaultDistance;
     public double Distance
     {
         get => _distance;
@@ -127,6 +137,10 @@ public sealed class StepperCalibrationViewModel : ViewModelBase, IAsyncDialogClo
             }
         }
     }
+
+    /// <summary>Feed rate for the calibration moves, in mm/min (G1 F word).
+    /// Profile-scoped and edited only in App Settings; the wizard just reads it.</summary>
+    public double FeedRate { get; }
 
     private double? _measured;
     public double? MeasuredDistance
@@ -147,6 +161,13 @@ public sealed class StepperCalibrationViewModel : ViewModelBase, IAsyncDialogClo
 
     private double? _currentSteps;
     public double? CurrentStepsPerUnit { get => _currentSteps; private set => SetField(ref _currentSteps, value); }
+
+    private double? _currentBacklash;
+    /// <summary>The axis's backlash compensation currently stored in the controller
+    /// ($160+axis), in mm ("Current backlash" in the dialog). Shown to the operator
+    /// and added to the newly measured shortfall ("Measured backlash"): the
+    /// return leg already ran with this compensation applied.</summary>
+    public double? CurrentBacklash { get => _currentBacklash; private set => SetField(ref _currentBacklash, value); }
 
     private bool _backlashSupported;
     public bool BacklashSupported { get => _backlashSupported; private set => SetField(ref _backlashSupported, value); }
@@ -182,7 +203,7 @@ public sealed class StepperCalibrationViewModel : ViewModelBase, IAsyncDialogClo
     public DelegateCommand StopCommand { get; }
     public DelegateCommand NewCommand { get; }
 
-    public bool CanAdvance => !IsMoving &&
+    public bool CanAdvance => !IsMoving && !_refreshing &&
         Step is StepperCalibrationStep.Setup or StepperCalibrationStep.MeasureForward;
 
     public bool CanSave => !IsMoving && Step == StepperCalibrationStep.MeasureBacklash &&
@@ -229,7 +250,9 @@ public sealed class StepperCalibrationViewModel : ViewModelBase, IAsyncDialogClo
     private void LoadAxisSettings()
     {
         CurrentStepsPerUnit = ReadSetting(StepsBase + SelectedAxis);
-        BacklashSupported = ReadSetting(BacklashBase + SelectedAxis) is not null;
+        var backlash = ReadSetting(BacklashBase + SelectedAxis);
+        BacklashSupported = backlash is not null;
+        CurrentBacklash = backlash;
         Recompute();
     }
 
@@ -281,8 +304,13 @@ public sealed class StepperCalibrationViewModel : ViewModelBase, IAsyncDialogClo
                 return;
             Step = StepperCalibrationStep.MeasureBacklash;
             Backlash ??= 0;
-            Status = Compose(Resolve("module.stepper-calibration.measureBacklash",
-                "Enter how far short of the start the axis returned (0 = exact)."), warning);
+            // Without backlash settings ($160+) there is no backlash input to collect:
+            // the return leg simply brings the axis home and Save becomes available.
+            Status = Compose(BacklashSupported
+                ? Resolve("module.stepper-calibration.measureBacklash",
+                    "Enter how far short of the start the axis returned (0 = exact).")
+                : Resolve("module.stepper-calibration.readyToSave",
+                    "Calibration ready. Press Save to write the new steps/mm to the controller."), warning);
         }
     }
 
@@ -291,6 +319,12 @@ public sealed class StepperCalibrationViewModel : ViewModelBase, IAsyncDialogClo
     private async Task<(bool Ok, string? Warning)> MoveAsync(int direction, double distance)
     {
         _aborted = false;
+        if (!(FeedRate > 0) || !double.IsFinite(FeedRate))
+        {
+            Status = Resolve("module.stepper-calibration.invalidFeedRate",
+                "Enter a feed rate greater than 0.");
+            return (false, null);
+        }
         var index = SelectedAxis;
         var landing = CurrentPosition(index) + direction * distance;
         if (!CheckSpace(index, landing, out var message))
@@ -307,9 +341,10 @@ public sealed class StepperCalibrationViewModel : ViewModelBase, IAsyncDialogClo
             // expose a BehaviorSubject) and could let the wizard advance while the
             // axis is still travelling. The gate drops that replay and waits for a
             // non-Idle observation before accepting Idle.
-            var idleTask = WaitForIdleAsync();
+            var idleTask = WaitForIdleAsync(MoveTimeoutFor(distance));
             await _grbl.SendAsync(
-                $"G21G91G0{SelectedAxisLetter}{(direction * distance).ToString(CultureInfo.InvariantCulture)}");
+                $"G21G91G1{SelectedAxisLetter}{(direction * distance).ToString(CultureInfo.InvariantCulture)}" +
+                $"F{FeedRate.ToString(CultureInfo.InvariantCulture)}");
             var idle = await idleTask;
             if (_aborted)
                 return (false, null);
@@ -336,21 +371,76 @@ public sealed class StepperCalibrationViewModel : ViewModelBase, IAsyncDialogClo
     {
         message = null;
         var travel = ReadSetting(MaxTravelBase + index);
-        var homed = LatestState()?.IsHomed ?? false;
-        if (travel is null or <= 0 || !homed)
+        var state = LatestState();
+        var machine = state?.MachinePositions;
+        if (travel is null or <= 0 || state is not { IsHomed: true } ||
+            machine is null || index >= machine.Length)
         {
             message = Format("module.stepper-calibration.travelUnknown",
                 "{0}: travel unknown, space check skipped.", SelectedAxisLetter);
             return true; // warn only
         }
-        if (landing < 0 || landing > travel)
+        var range = MachineRange(index, travel.Value);
+        if (range.Min > range.Max)
+        {
+            message = Format("module.stepper-calibration.travelUnknown",
+                "{0}: travel unknown, space check skipped.", SelectedAxisLetter);
+            return true; // warn only
+        }
+        if (landing < range.Min || landing > range.Max)
         {
             message = Format("module.stepper-calibration.outOfRange",
-                "{0} move to {1:0.###} mm exceeds ${2}={3:0.###} mm",
-                SelectedAxisLetter, landing, MaxTravelBase + index, travel.Value);
+                "{0} move to {1:0.###} mm is outside the machine range [{2:0.###}, {3:0.###}] mm",
+                SelectedAxisLetter, landing, range.Min, range.Max);
             return false;
         }
         return true;
+    }
+
+    /// <summary>
+    /// Machine-coordinate range the controller reports positions in once homed.
+    /// grbl/grblHAL do NOT use [0, $130]: stock builds put the whole machine in
+    /// negative space (home is 0, travel runs down to -$130) regardless of which end
+    /// the limit switch is on. grblHAL's $22 bit 3 ("Set machine origin to 0") puts
+    /// the origin at the homed switch, with $23 selecting the direction per axis;
+    /// with hard limits enabled ($21 bit 0) the usable envelope is also shrunk by
+    /// the homing pull-off ($290+ per axis, else $27), matching firmware's own
+    /// soft-limit/jog envelope. Classic grbl's HOMING_FORCE_SET_ORIGIN is a
+    /// compile-time option (off in stock builds) that the wire never reports, so
+    /// classic controllers are assumed to use the stock negative layout.
+    /// </summary>
+    private (double Min, double Max) MachineRange(int index, double travel)
+    {
+        if (!IsGrblHal)
+            return (-travel, 0);
+
+        var homingFlags = (int)Math.Round(ReadSetting(HomingCycleBase) ?? 0);
+        var directionMask = (int)Math.Round(ReadSetting(HomingDirectionBase) ?? 0);
+        var hardLimits = ((int)Math.Round(ReadSetting(HardLimitsBase) ?? 0) & 1) != 0;
+        var pulloff = hardLimits
+            ? ReadSetting(AxisHomingPulloffBase + index) ?? ReadSetting(HomingPulloffBase) ?? 0
+            : 0;
+        if (pulloff < 0)
+            pulloff = 0;
+
+        if ((homingFlags & (1 << HomingForceSetOriginBit)) == 0)
+            return (-travel + pulloff, -pulloff);          // whole machine in negative space
+
+        return (directionMask & (1 << index)) != 0
+            ? (0, travel - pulloff)                        // homed at the positive end
+            : (-travel + pulloff, 0);                      // homed at the negative end
+    }
+
+    /// <summary>Generous gate for the move: the 2-minute default, or the expected
+    /// travel time at the configured feed rate plus margin when that is longer
+    /// (a deliberately slow calibration move must not look like a timeout).</summary>
+    private TimeSpan MoveTimeoutFor(double distance)
+    {
+        var expectedSeconds = distance / FeedRate * 60.0;
+        if (!double.IsFinite(expectedSeconds) || expectedSeconds <= 0)
+            return MoveTimeout;
+        return TimeSpan.FromSeconds(
+            Math.Max(MoveTimeout.TotalSeconds, Math.Min(expectedSeconds + 30.0, 6 * 3600.0)));
     }
 
     private double CurrentPosition(int index)
@@ -371,14 +461,14 @@ public sealed class StepperCalibrationViewModel : ViewModelBase, IAsyncDialogClo
     }
 
     // Completes when the controller reports Idle again after the move, or (false) on
-    // an Alarm or a 120s timeout. Callers must invoke this BEFORE issuing the move:
+    // an Alarm or the move timeout. Callers must invoke this BEFORE issuing the move:
     // the first emission this subscription receives is the BehaviorSubject replay of
     // the last state — which, if subscribed after the send, is the pre-move "Idle"
     // that makes the wait succeed while the axis is still moving. The replay is
     // dropped, and Idle is accepted only after a non-Idle state was actually observed:
-    // a poll that answers Idle before the move physically starts (it can beat the G0
+    // a poll that answers Idle before the move physically starts (it can beat the G1
     // line to the wire) must not count as completion either.
-    private async Task<bool> WaitForIdleAsync()
+    private async Task<bool> WaitForIdleAsync(TimeSpan timeout)
     {
         var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var replay = true;
@@ -401,7 +491,7 @@ public sealed class StepperCalibrationViewModel : ViewModelBase, IAsyncDialogClo
             else
                 busy = true;
         });
-        using var cts = new CancellationTokenSource(MoveTimeout);
+        using var cts = new CancellationTokenSource(timeout);
         try
         {
             return await tcs.Task.WaitAsync(cts.Token);
@@ -442,12 +532,18 @@ public sealed class StepperCalibrationViewModel : ViewModelBase, IAsyncDialogClo
                     $"${StepsBase + SelectedAxis}={steps.ToString(CultureInfo.InvariantCulture)}");
 
             BacklashSupported = ReadSetting(BacklashBase + SelectedAxis) is not null;
-            if (BacklashSupported && Backlash is { } backlash)
+            // The controller already applied the stored compensation during the return
+            // move, so the measured shortfall is only the *additional* backlash to add.
+            // Stack it on the current setting instead of replacing it (0 keeps it).
+            var newBacklash = (CurrentBacklash ?? 0) + (Backlash ?? 0);
+            if (BacklashSupported && Backlash is not null)
                 await _grbl.SendAsync(
-                    $"${BacklashBase + SelectedAxis}={backlash.ToString(CultureInfo.InvariantCulture)}");
+                    $"${BacklashBase + SelectedAxis}={newBacklash.ToString(CultureInfo.InvariantCulture)}");
 
             var profile = _settings.Load();
-            StepperCalibrationSettingsStore.Save(profile, new StepperCalibrationSettings { Distance = Distance });
+            var stored = StepperCalibrationSettingsStore.Load(profile);
+            stored.Distance = Distance;
+            StepperCalibrationSettingsStore.Save(profile, stored);
             _settings.Save(profile);
 
             await RestoreModalAsync(refreshAfterStop: false);
@@ -455,9 +551,9 @@ public sealed class StepperCalibrationViewModel : ViewModelBase, IAsyncDialogClo
             var summary = BacklashSupported
                 ? Format("module.stepper-calibration.savedWithBacklash",
                     "Steps/mm: {0:0.###} → {1:0.###}; backlash {2:0.###} mm saved.",
-                    CurrentStepsPerUnit ?? 0, newSteps ?? 0, Backlash ?? 0)
+                    CurrentStepsPerUnit ?? 0, newSteps ?? 0, newBacklash)
                 : Format("module.stepper-calibration.savedNoBacklash",
-                    "Steps/mm: {0:0.###} → {1:0.###}. \nBacklash compensation is not supported by this controller — informational only.",
+                    "Steps/mm: {0:0.###} → {1:0.###}.",
                     CurrentStepsPerUnit ?? 0, newSteps ?? 0);
             Status = Compose(Resolve("module.stepper-calibration.saved", "Calibration saved to the controller."), summary);
             Step = StepperCalibrationStep.Done;
@@ -496,14 +592,37 @@ public sealed class StepperCalibrationViewModel : ViewModelBase, IAsyncDialogClo
         }
     }
 
-    public void NewCalibration()
+    /// <summary>Restart the wizard on the controller's live settings. The saved
+    /// steps/mm only reach the dialog's snapshot after a fresh $$ dump, so without
+    /// this "New calibration" kept showing the pre-calibration Current steps.</summary>
+    public async Task NewCalibrationAsync()
     {
-        if (!IsDone)
+        if (!IsDone || _refreshing)
             return;
+        _refreshing = true;
         MeasuredDistance = null;
         Backlash = null;
         Step = StepperCalibrationStep.Setup;
         Status = Resolve("module.stepper-calibration.instructions", "New calibration. \nSelect axis and enter how far it should move.");
+        RaiseCommands();
+        try
+        {
+            try
+            {
+                _snapshot = await _loader.LoadAsync();
+            }
+            catch (Exception ex)
+            {
+                _snapshot = null;
+                Status = Format("module.stepper-calibration.loadFailed", "Load failed: {0}", ex.Message);
+            }
+            LoadAxisSettings();
+        }
+        finally
+        {
+            _refreshing = false;
+            RaiseCommands();
+        }
     }
 
     private static string Compose(string status, string? warning) =>

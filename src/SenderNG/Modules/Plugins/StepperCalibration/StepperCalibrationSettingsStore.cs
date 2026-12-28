@@ -36,11 +36,18 @@ using CNC.Core.Services;
 
 namespace SenderNG.Modules.Plugins;
 
-/// <summary>Persisted wizard settings (profile scope): only the default move distance.
-/// Steps/mm and backlash live on the controller; no local copy.</summary>
+/// <summary>Persisted wizard settings (profile scope): the default move distance and
+/// feed rate. Steps/mm and backlash live on the controller; no local copy.</summary>
 public sealed class StepperCalibrationSettings
 {
-    public double Distance { get; set; } = 100d;
+    public const double DefaultDistance = 100d;
+    public const double DefaultFeedRate = 500d;
+
+    /// <summary>Signed default move distance (mm); the sign picks the move direction.</summary>
+    public double Distance { get; set; } = DefaultDistance;
+
+    /// <summary>Calibration move feed rate (mm/min), sent as the G1 F word.</summary>
+    public double FeedRate { get; set; } = DefaultFeedRate;
 }
 
 /// <summary>Reads/writes the <c>stepper-calibration</c> section of a profile's
@@ -50,15 +57,22 @@ public static class StepperCalibrationSettingsStore
 {
     private const string SectionKey = "stepper-calibration";
     private const string DistanceKey = "Distance";
+    private const string FeedRateKey = "FeedRate";
 
     public static StepperCalibrationSettings Load(MachineProfile profile)
     {
         var settings = new StepperCalibrationSettings();
         if (profile.ModuleSettings.TryGetValue(SectionKey, out var raw) &&
-            AsObject(raw) is { } section &&
-            ReadDouble(section, DistanceKey) is { } distance && distance > 0)
+            AsObject(raw) is { } section)
         {
-            settings.Distance = distance;
+            // The sign is meaningful (it picks the move direction), so a negative
+            // saved distance is valid; zero is not.
+            if (ReadDouble(section, DistanceKey) is { } distance &&
+                double.IsFinite(distance) && distance != 0)
+                settings.Distance = distance;
+            if (ReadDouble(section, FeedRateKey) is { } feedRate &&
+                double.IsFinite(feedRate) && feedRate > 0)
+                settings.FeedRate = feedRate;
         }
         return settings;
     }
@@ -70,6 +84,7 @@ public static class StepperCalibrationSettingsStore
             ? existing
             : [];
         section[DistanceKey] = settings.Distance;
+        section[FeedRateKey] = settings.FeedRate;
         profile.ModuleSettings[SectionKey] = section;
     }
 

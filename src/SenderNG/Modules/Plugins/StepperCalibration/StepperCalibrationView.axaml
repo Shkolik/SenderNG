@@ -40,7 +40,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
              xmlns:conv="clr-namespace:SenderNG.Converters"
              xmlns:loc="clr-namespace:SenderNG.Localization;assembly=SenderNG"
              mc:Ignorable="d" d:DesignWidth="450" d:DesignHeight="400"
-			 MinWidth="450" Height="400"
+			 MinWidth="450"
              x:Class="SenderNG.Modules.Plugins.StepperCalibrationView"
              x:DataType="vm:StepperCalibrationViewModel">
     <DockPanel Background="{DynamicResource Sender.Bg.Window}" Margin="10">
@@ -73,9 +73,9 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         </Border>
 
 		<!-- Done -->
-		<TextBlock Text="{Binding Status}" Foreground="{DynamicResource Sender.Text.Error.Alt}" TextWrapping="Wrap" DockPanel.Dock="Bottom" Margin="0,10" MaxWidth="450"/>
+		<TextBlock x:Name="StatusText" Text="{Binding Status}" Foreground="{DynamicResource Sender.Text.Primary}" TextWrapping="Wrap" DockPanel.Dock="Bottom" Margin="0,40,0,10" MaxWidth="450"/>
 		
-		<Grid ColumnDefinitions="Auto, 150, Auto, *" RowDefinitions="Auto,Auto,Auto,20,Auto,Auto,Auto" RowSpacing="10" ColumnSpacing="10">
+		<Grid ColumnDefinitions="Auto, 150, Auto, *" RowDefinitions="Auto,Auto,Auto,Auto,20,Auto,Auto,Auto" RowSpacing="10" ColumnSpacing="10">
 			<!-- Setup -->
 			<TextBlock Grid.Column="0" Grid.Row="0" Text="{loc:Loc module.stepper-calibration.axis}" VerticalAlignment="Center" />
 			<ComboBox Grid.Column="1" Grid.Row="0" ItemsSource="{Binding Axes}" SelectedIndex="{Binding SelectedAxis}" Width="150" IsEnabled="{Binding IsSetup}"/>
@@ -88,20 +88,24 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 			<TextBlock Grid.Column="1" Grid.Row="2" Text="{Binding CurrentStepsPerUnit, StringFormat={}{0:0.###}}" VerticalAlignment="Center"/>
 			<TextBlock Grid.Column="2" Grid.Row="2" Classes="unit" Text="{loc:Loc common.stepsPerMm, DText='steps/mm'}" />
 
-			<!-- Measure -->
-			<TextBlock Grid.Column="0" Grid.Row="4" Text="{loc:Loc module.stepper-calibration.measured}" VerticalAlignment="Center"/>
-			<TextBox x:Name="MeasuredBox" Classes="udec" Grid.Column="1" Grid.Row="4" Text="{Binding MeasuredDistance, Converter={x:Static conv:Converters.NumericText}}" Width="150" 
-					 IsEnabled="{Binding Step, Converter={x:Static vm:StepperCalibrationStepConverters.IsMeasureForward}}"/>
-			<TextBlock Grid.Column="2" Grid.Row="4" Classes="unit" Text="{loc:Loc common.mm, DText='mm'}" />
+			<TextBlock x:Name="CurrentBacklashLabel" Grid.Column="0" Grid.Row="3" Text="{loc:Loc module.stepper-calibration.currentBacklash}" VerticalAlignment="Center" IsVisible="{Binding BacklashSupported}"/>
+			<TextBlock x:Name="CurrentBacklashText" Grid.Column="1" Grid.Row="3" Text="{Binding CurrentBacklash, StringFormat={}{0:0.###}}" VerticalAlignment="Center" IsVisible="{Binding BacklashSupported}"/>
+			<TextBlock Grid.Column="2" Grid.Row="3" Classes="unit" Text="{loc:Loc common.mm, DText='mm'}" IsVisible="{Binding BacklashSupported}" />
 
-			<TextBlock Grid.Column="0" Grid.Row="5" Text="{loc:Loc module.stepper-calibration.backlash}" VerticalAlignment="Center"/>
-			<TextBox x:Name="BacklashBox" Classes="udec" Grid.Column="1" Grid.Row="5" Text="{Binding Backlash, Converter={x:Static conv:Converters.NumericText}}" Width="150" 
-					 IsEnabled="{Binding Step, Converter={x:Static vm:StepperCalibrationStepConverters.IsMeasureBacklash}}"/>
+			<!-- Measure -->
+			<TextBlock Grid.Column="0" Grid.Row="5" Text="{loc:Loc module.stepper-calibration.measured}" VerticalAlignment="Center"/>
+			<TextBox x:Name="MeasuredBox" Classes="udec" Grid.Column="1" Grid.Row="5" Text="{Binding MeasuredDistance, Converter={x:Static conv:Converters.NumericText}}" Width="150" 
+					 IsEnabled="{Binding Step, Converter={x:Static vm:StepperCalibrationStepConverters.IsMeasureForward}}"/>
 			<TextBlock Grid.Column="2" Grid.Row="5" Classes="unit" Text="{loc:Loc common.mm, DText='mm'}" />
 
-			<TextBlock Grid.Column="0" Grid.Row="6" Text="{loc:Loc module.stepper-calibration.newSteps}" VerticalAlignment="Center"/>
-			<TextBlock Grid.Column="1" Grid.Row="6" Text="{Binding NewStepsPerUnit, StringFormat={}{0:0.######}}" VerticalAlignment="Center" />
-			<TextBlock Grid.Column="2" Grid.Row="6" Classes="unit" Text="{loc:Loc common.stepsPerMm, DText='steps/mm'}" />
+			<TextBlock Grid.Column="0" Grid.Row="6" Text="{loc:Loc module.stepper-calibration.backlash}" VerticalAlignment="Center" IsVisible="{Binding BacklashSupported}"/>
+			<TextBox x:Name="BacklashBox" Classes="udec" Grid.Column="1" Grid.Row="6" Text="{Binding Backlash, Converter={x:Static conv:Converters.NumericText}}" Width="150" 
+					 IsEnabled="{Binding Step, Converter={x:Static vm:StepperCalibrationStepConverters.IsMeasureBacklash}}" IsVisible="{Binding BacklashSupported}"/>
+			<TextBlock Grid.Column="2" Grid.Row="6" Classes="unit" Text="{loc:Loc common.mm, DText='mm'}" IsVisible="{Binding BacklashSupported}" />
+
+			<TextBlock Grid.Column="0" Grid.Row="7" Text="{loc:Loc module.stepper-calibration.newSteps}" VerticalAlignment="Center"/>
+			<TextBlock x:Name="NewStepsText" Grid.Column="1" Grid.Row="7" Text="{Binding NewStepsPerUnit, StringFormat={}{0:0.######}}" VerticalAlignment="Center" />
+			<TextBlock Grid.Column="2" Grid.Row="7" Classes="unit" Text="{loc:Loc common.stepsPerMm, DText='steps/mm'}" />
 		</Grid>
     </DockPanel>
 </UserControl>

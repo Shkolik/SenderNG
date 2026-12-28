@@ -67,8 +67,17 @@ public class StepperCalibrationViewHeadlessTests
         private readonly BehaviorSubject<MachineState> _state;
         public IObservable<MachineState> State => _state;
 
-        public RecordingGrbl() =>
-            _state = new BehaviorSubject<MachineState>(new MachineState(3) { Status = "Idle", IsHomed = true });
+        public MachineState Current => _state.Value;
+
+        public RecordingGrbl()
+        {
+            var state = new MachineState(3) { Status = "Idle", IsHomed = true };
+            // Stock grbl/grblHAL machine space is negative; start mid-travel so the
+            // default signed distance and its return leg both stay inside [-200, 0].
+            state.Positions[0] = -150;
+            state.MachinePositions![0] = -150;
+            _state = new BehaviorSubject<MachineState>(state);
+        }
 
         public void EmitStatus(string status)
         {
@@ -83,11 +92,15 @@ public class StepperCalibrationViewHeadlessTests
         public Task SendAsync(string line)
         {
             Lines.Add(line);
-            var g0 = line.IndexOf("G0", StringComparison.Ordinal);
-            if (g0 >= 0 && g0 + 2 < line.Length &&
-                double.TryParse(line[(g0 + 3)..], NumberStyles.Float, CultureInfo.InvariantCulture, out var delta))
+            var g1 = line.IndexOf("G1", StringComparison.Ordinal);
+            var feed = g1 >= 0 ? line.IndexOf('F', g1 + 3) : -1;
+            var number = g1 >= 0 && g1 + 3 <= line.Length
+                ? (feed < 0 ? line[(g1 + 3)..] : line[(g1 + 3)..feed])
+                : string.Empty;
+            if (g1 >= 0 && g1 + 2 < line.Length &&
+                double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out var delta))
             {
-                var index = "XYZ".IndexOf(line[g0 + 2]);
+                var index = "XYZ".IndexOf(line[g1 + 2]);
                 var current = _state.Value;
                 if (index >= 0 && index < current.Positions.Length)
                     current.Positions[index] += delta;
@@ -111,12 +124,12 @@ public class StepperCalibrationViewHeadlessTests
         public Task<string?> GetSettingDescriptionAsync(int id) => Task.FromResult<string?>(null);
     }
 
-    private static (StepperCalibrationViewModel Vm, RecordingGrbl Grbl) Create()
+    private static (StepperCalibrationViewModel Vm, RecordingGrbl Grbl) Create(bool backlashSetting = true)
     {
-        var provider = new StubProvider
-        {
-            ValueLines = ["$100=250.000", "$130=200.000", "$160=0.000"],
-        };
+        var lines = new List<string> { "$100=250.000", "$130=200.000" };
+        if (backlashSetting)
+            lines.Add("$160=0.000");
+        var provider = new StubProvider { ValueLines = lines };
         var grbl = new RecordingGrbl();
         var info = new GrblInfoState { NumAxes = 3, IsGrblHAL = false };
         var settings = new SettingsService(Path.Combine(Path.GetTempPath(), $"stepper-ui-{Guid.NewGuid():N}"));
@@ -149,11 +162,22 @@ public class StepperCalibrationViewHeadlessTests
             .Single(b => ReferenceEquals(b.Command, vm.NextCommand));
         var stop = window.GetVisualDescendants().OfType<Button>()
             .Single(b => ReferenceEquals(b.Command, vm.StopCommand));
+        var backlash = window.GetVisualDescendants().OfType<TextBox>()
+            .Single(t => t.Name == "BacklashBox");
+        var currentBacklash = window.GetVisualDescendants().OfType<TextBlock>()
+            .Single(t => t.Name == "CurrentBacklashText");
 
         // Attach-time state (Setup): Next shown, Save/Stop off.
         Assert.True(next.IsVisible);
         Assert.False(save.IsEnabled);
         Assert.False(stop.IsEnabled);
+        Assert.True(backlash.IsVisible);
+        Assert.True(currentBacklash.IsVisible);
+        Assert.Equal("0", currentBacklash.Text);
+        // Feed rate is an App Settings-only profile setting; the wizard dialog does
+        // not expose it.
+        Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBox>(),
+            t => t.Name == "FeedRateBox");
 
         await AdvanceToBacklashAsync(vm);
         Assert.Equal(StepperCalibrationStep.MeasureBacklash, vm.Step);
@@ -177,6 +201,57 @@ public class StepperCalibrationViewHeadlessTests
         await Pump();
         Assert.True(vm.CanSave);
         Assert.True(save.IsEnabled, "Save button is still disabled after the user entered a backlash value.");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Backlash_input_is_hidden_when_the_controller_lacks_backlash_settings()
+    {
+        var (vm, _) = Create(backlashSetting: false);
+        var view = new StepperCalibrationView { DataContext = vm };
+        var window = new Window { Content = view };
+        window.Show();
+        await Pump();
+        await vm.InitializeAsync();
+        await Pump();
+
+        Assert.False(vm.BacklashSupported);
+        var backlash = window.GetVisualDescendants().OfType<TextBox>()
+            .Single(t => t.Name == "BacklashBox");
+        var currentBacklashLabel = window.GetVisualDescendants().OfType<TextBlock>()
+            .Single(t => t.Name == "CurrentBacklashLabel");
+        var currentBacklashText = window.GetVisualDescendants().OfType<TextBlock>()
+            .Single(t => t.Name == "CurrentBacklashText");
+        Assert.False(backlash.IsVisible);
+        Assert.False(currentBacklashLabel.IsVisible);
+        Assert.False(currentBacklashText.IsVisible);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Message_gap_matches_the_gap_between_the_current_and_measured_groups()
+    {
+        var (vm, _) = Create();
+        await vm.InitializeAsync();
+        var view = new StepperCalibrationView { DataContext = vm };
+        var window = new Window { Content = view, SizeToContent = SizeToContent.WidthAndHeight };
+        window.Show();
+        await Pump();
+
+        var status = window.GetVisualDescendants().OfType<TextBlock>()
+            .Single(t => t.Name == "StatusText");
+        var newSteps = window.GetVisualDescendants().OfType<TextBlock>()
+            .Single(t => t.Name == "NewStepsText");
+        var currentBacklash = window.GetVisualDescendants().OfType<TextBlock>()
+            .Single(t => t.Name == "CurrentBacklashText");
+        var measured = window.GetVisualDescendants().OfType<TextBox>()
+            .Single(t => t.Name == "MeasuredBox");
+
+        var messageGap = status.TranslatePoint(new Avalonia.Point(0, 0), window)!.Value.Y
+                       - newSteps.TranslatePoint(new Avalonia.Point(0, newSteps.Bounds.Height), window)!.Value.Y;
+        var sectionGap = measured.TranslatePoint(new Avalonia.Point(0, 0), window)!.Value.Y
+                       - currentBacklash.TranslatePoint(new Avalonia.Point(0, currentBacklash.Bounds.Height), window)!.Value.Y;
+        Assert.InRange(messageGap - sectionGap, -4, 4);
         window.Close();
     }
 

@@ -40,27 +40,45 @@ namespace SenderNG.Core.Tests;
 public class StepperCalibrationSettingsStoreTests
 {
     [Fact]
-    public void Fresh_profile_defaults_distance_to_100()
+    public void Fresh_profile_defaults_distance_and_feed_rate()
     {
-        Assert.Equal(100d, StepperCalibrationSettingsStore.Load(new MachineProfile()).Distance);
+        var settings = StepperCalibrationSettingsStore.Load(new MachineProfile());
+        Assert.Equal(100d, settings.Distance);
+        Assert.Equal(500d, settings.FeedRate);
     }
 
     [Fact]
     public void Save_then_load_round_trips()
     {
         var profile = new MachineProfile();
-        StepperCalibrationSettingsStore.Save(profile, new StepperCalibrationSettings { Distance = 42.5 });
-        Assert.Equal(42.5, StepperCalibrationSettingsStore.Load(profile).Distance);
+        StepperCalibrationSettingsStore.Save(profile,
+            new StepperCalibrationSettings { Distance = 42.5, FeedRate = 321.5 });
+        var loaded = StepperCalibrationSettingsStore.Load(profile);
+        Assert.Equal(42.5, loaded.Distance);
+        Assert.Equal(321.5, loaded.FeedRate);
+    }
+
+    [Fact]
+    public void Negative_distance_round_trips()
+    {
+        // The sign selects the move direction, so it must survive a reload.
+        var profile = new MachineProfile();
+        StepperCalibrationSettingsStore.Save(profile,
+            new StepperCalibrationSettings { Distance = -40 });
+        Assert.Equal(-40d, StepperCalibrationSettingsStore.Load(profile).Distance);
     }
 
     [Fact]
     public void Load_tolerates_json_element_shape()
     {
         var profile = new MachineProfile();
-        StepperCalibrationSettingsStore.Save(profile, new StepperCalibrationSettings { Distance = 33 });
+        StepperCalibrationSettingsStore.Save(profile,
+            new StepperCalibrationSettings { Distance = 33, FeedRate = 750 });
         var json = JsonSerializer.Serialize(profile);
         var roundTripped = JsonSerializer.Deserialize<MachineProfile>(json)!;
-        Assert.Equal(33d, StepperCalibrationSettingsStore.Load(roundTripped).Distance);
+        var loaded = StepperCalibrationSettingsStore.Load(roundTripped);
+        Assert.Equal(33d, loaded.Distance);
+        Assert.Equal(750d, loaded.FeedRate);
     }
 
     [Fact]
@@ -68,6 +86,33 @@ public class StepperCalibrationSettingsStoreTests
     {
         var profile = new MachineProfile();
         profile.ModuleSettings["stepper-calibration"] = "not-an-object";
-        Assert.Equal(100d, StepperCalibrationSettingsStore.Load(profile).Distance);
+        var loaded = StepperCalibrationSettingsStore.Load(profile);
+        Assert.Equal(100d, loaded.Distance);
+        Assert.Equal(500d, loaded.FeedRate);
+    }
+
+    [Fact]
+    public void Profile_without_a_feed_rate_keeps_its_distance_and_uses_the_default_feed_rate()
+    {
+        var profile = new MachineProfile();
+        profile.ModuleSettings["stepper-calibration"] = new Dictionary<string, object>
+        {
+            ["Distance"] = 40d,
+        };
+        var loaded = StepperCalibrationSettingsStore.Load(profile);
+        Assert.Equal(40d, loaded.Distance);
+        Assert.Equal(500d, loaded.FeedRate);
+    }
+
+    [Fact]
+    public void Invalid_feed_rate_is_ignored()
+    {
+        var profile = new MachineProfile();
+        profile.ModuleSettings["stepper-calibration"] = new Dictionary<string, object>
+        {
+            ["Distance"] = 40d,
+            ["FeedRate"] = -5d,
+        };
+        Assert.Equal(500d, StepperCalibrationSettingsStore.Load(profile).FeedRate);
     }
 }
