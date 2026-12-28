@@ -828,9 +828,21 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         }
     }
 
-    /// <summary>Window title: demo flag, connection state and loaded file name.</summary>
-    public string Title =>
-        (IsDemo ? BaseTitleWithDemo : BaseTitleWithoutDemo) + ConnectionTitleSuffix + FileTitleSuffix;
+    /// <summary>Window title: <c>SenderNG (&lt;connection status and target&gt;) - &lt;loaded program&gt;</c>.
+    /// The target is the serial port, network endpoint or demo; the program suffix
+    /// is omitted when no file is loaded.</summary>
+    public string Title
+    {
+        get
+        {
+            var status = !IsConnected
+                ? Resolve("app.state.notConnected", "NOT CONNECTED")
+                : IsDemo
+                    ? Resolve("app.title.demo", "DEMO mode")
+                    : LocalizedFormat("app.title.connected", "connected {0}", Grbl.ConnectionId);
+            return $"SenderNG ({status}){FileTitleSuffix}";
+        }
+    }
 
     // ---- tool-change cards: the run pause and the load-time question ----
 
@@ -918,11 +930,6 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         get => _rememberToolChangeChoice;
         set => SetField(ref _rememberToolChangeChoice, value);
     }
-
-    private string ConnectionTitleSuffix => IsConnected || IsDemo ? "" : Resolve("app.title.notConnectedSuffix", " - Not connected");
-
-    private string BaseTitleWithDemo => Resolve("app.title.demo", "SenderNG (DEMO mode)");
-    private static string BaseTitleWithoutDemo => "SenderNG";
 
     private string FileTitleSuffix => string.IsNullOrEmpty(CurrentFileName) ? "" : $" - {CurrentFileName}";
 
@@ -2920,6 +2927,9 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
             ApplyMpgLock(false);
             ClearControllerJob();
         }
+        // The target can change without the boolean (a proxy inner swap), so
+        // refresh the title on every connection event, not only on state flips.
+        OnPropertyChanged(nameof(Title));
         if (!changed)
             return;
 
@@ -2929,7 +2939,6 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         OnPropertyChanged(nameof(StateForeground));
         OnPropertyChanged(nameof(IsRunPromptVisible));
         OnPropertyChanged(nameof(IsBlockingOverlayVisible));
-        OnPropertyChanged(nameof(Title));
         OnPropertyChanged(nameof(CanConnect));
         OnPropertyChanged(nameof(ShowDisconnect));
         (ConnectCommand as DelegateCommand)?.RaiseCanExecuteChanged();

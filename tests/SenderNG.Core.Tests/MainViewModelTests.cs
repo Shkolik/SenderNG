@@ -222,7 +222,59 @@ public class MainViewModelTests
         Assert.False(vm.IsConnected);
         Assert.Equal("NOT CONNECTED", vm.MachineStateDisplay);
         Assert.Contains("Not connected", vm.Status);
-        Assert.Contains("Not connected", vm.Title);
+        Assert.Equal("SenderNG (NOT CONNECTED)", vm.Title);
+    }
+
+    private sealed class ConnectedGrbl(string connectionId) : IGrblService
+    {
+        public bool IsConnected => true;
+        public string ConnectionId { get; } = connectionId;
+        public IObservable<MachineState> State => System.Reactive.Linq.Observable.Empty<MachineState>();
+        public Task ConnectAsync(string port) => Task.CompletedTask;
+        public void Disconnect() { }
+        public Task SendAsync(string line) => Task.CompletedTask;
+        public void SendRealtime(byte code) { }
+    }
+
+    [Fact]
+    public async Task Title_names_the_connected_serial_port_and_loaded_program()
+    {
+        var settings = MakeSettings();
+        var services = new ServiceCollection();
+        services.AddSingleton(settings);
+        services.AddSingleton<ProgramViewModel>();
+        using var provider = services.BuildServiceProvider();
+        var vm = new MainViewModel(new ConnectedGrbl("COM5"), settings, provider);
+
+        Assert.Equal("SenderNG (connected COM5)", vm.Title);
+
+        Assert.True(await vm.LoadTextAsync("G0 X0\nM2", "cool_stuff.gcode"));
+        Assert.Equal("SenderNG (connected COM5) - cool_stuff.gcode", vm.Title);
+    }
+
+    [Fact]
+    public void Title_names_the_connected_network_endpoint()
+    {
+        var settings = MakeSettings();
+        var vm = new MainViewModel(new ConnectedGrbl("192.168.5.1:23"), settings, MakeProvider(settings));
+
+        Assert.Equal("SenderNG (connected 192.168.5.1:23)", vm.Title);
+    }
+
+    [Fact]
+    public async Task Title_shows_demo_mode_only_while_demo_is_connected()
+    {
+        var settings = MakeSettings();
+        var demo = new DemoGrblService(settings.Load());
+        var vm = new MainViewModel(demo, settings, MakeProvider(settings));
+
+        Assert.Equal("SenderNG (NOT CONNECTED)", vm.Title);
+
+        await demo.ConnectAsync("demo");
+        Assert.Equal("SenderNG (DEMO mode)", vm.Title);
+
+        demo.Disconnect();
+        Assert.Equal("SenderNG (NOT CONNECTED)", vm.Title);
     }
 
     [Fact]
