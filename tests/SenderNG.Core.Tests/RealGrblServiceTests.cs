@@ -474,6 +474,28 @@ public class RealGrblServiceTests
     }
 
     [Fact]
+    public async Task Status_report_H_field_marks_homed_without_the_sender_running_homing()
+    {
+        var transport = new FakeGrblTransport();
+        using var svc = new RealGrblService(transport);
+        MachineState? latest = null;
+        svc.State.Subscribe(s => latest = s);
+
+        await svc.ConnectAsync("fake");
+        Assert.False(latest!.IsHomed);
+
+        // grblHAL reports the homed state after a homing cycle performed from any
+        // client, and after $G: |H:1,7 with single-axis homing enabled.
+        transport.Enqueue("<Idle|MPos:-0.5,-0.5,-0.5|H:1,7>");
+        await WaitUntil(() => latest?.IsHomed == true);
+
+        // Later reports without H: are ordinary polls and must not forget it.
+        transport.Enqueue("<Idle|MPos:-0.5,-0.5,-0.5|FS:123,0>");
+        await WaitUntil(() => latest?.Feed == 123);
+        Assert.True(latest!.IsHomed);
+    }
+
+    [Fact]
     public async Task Connect_queries_work_parameters_and_publishes_dump_to_raw_stream()
     {
         // ioSender's connect sequence runs $# (NGC work parameters) after $I so

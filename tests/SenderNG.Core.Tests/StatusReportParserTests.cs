@@ -137,6 +137,52 @@ public class StatusReportParserTests
         Assert.False(StatusReportParser.TryParseAlarmMessage("ALARM:oops", out _));
     }
 
+    [Theory]
+    [InlineData("H:1", true)]
+    [InlineData("H:1,7", true)]
+    [InlineData("H:0", false)]
+    [InlineData("H:0,3", false)]
+    public void H_field_reports_the_controllers_homed_state(string field, bool expected)
+    {
+        var state = new MachineState(3) { IsHomed = !expected };
+
+        Assert.True(StatusReportParser.Parse($"<Idle|MPos:0,0,0|{field}>", state));
+        Assert.Equal(expected, state.IsHomed);
+    }
+
+    [Theory]
+    [InlineData("H:")]
+    [InlineData("H:2")]
+    [InlineData("H:x")]
+    public void Malformed_H_values_leave_the_homed_state_unchanged(string field)
+    {
+        var homed = new MachineState(3) { IsHomed = true };
+        Assert.True(StatusReportParser.Parse($"<Idle|MPos:0,0,0|{field}>", homed));
+        Assert.True(homed.IsHomed);
+
+        var notHomed = new MachineState(3);
+        Assert.True(StatusReportParser.Parse($"<Idle|MPos:0,0,0|{field}>", notHomed));
+        Assert.False(notHomed.IsHomed);
+    }
+
+    [Fact]
+    public void Reports_without_H_keep_the_senders_own_homing_memory()
+    {
+        var state = new MachineState(3) { IsHomed = true };
+        Assert.True(StatusReportParser.Parse("<Idle|MPos:0,0,0>", state));
+        Assert.True(state.IsHomed);
+        Assert.True(StatusReportParser.Parse("<Idle|WPos:1,2,3>", state));
+        Assert.True(state.IsHomed);
+    }
+
+    [Fact]
+    public void Alarm_clears_homed_even_when_the_report_carries_H1()
+    {
+        var state = new MachineState(3) { IsHomed = true };
+        Assert.True(StatusReportParser.Parse("<Alarm|MPos:0,0,0|H:1>", state));
+        Assert.False(state.IsHomed);
+    }
+
     [Fact]
     public void Line_number_stays_zero_when_field_is_absent()
     {

@@ -47,7 +47,7 @@ namespace CNC.Core.Services;
 ///   - Probe completion:  <c>[PRB:x,y,z:1]</c> and <c>[PRB:x,y,z:0]</c>
 ///   - Status report:     <c>&lt;Idle|WPos:1,2,3|FS:120,8000|Ov:100,100,100|...&gt;</c>
 ///     with the <c>WPos:</c> / <c>MPos:</c> / <c>FS:</c> / <c>Ov:</c> / <c>Pn:</c> /
-///     <c>A:</c> / <c>MPG:</c> / <c>WCS:</c> fields.
+///     <c>A:</c> / <c>MPG:</c> / <c>WCS:</c> / <c>H:</c> fields.
 ///
 /// grblHAL accessory state (<c>A:</c>) drives Flood/Mist/spindle — see
 /// ioSender GrblViewModel.cs (~964) for the upstream semantics. Classic grbl 1.1
@@ -152,13 +152,6 @@ public static class StatusReportParser
         state.Status = status;
         state.AlarmCode = alarmCode;
 
-        // An alarm always means the machine needs (re-)homing: the reported
-        // homed state is lost regardless of whether the alarm is then cleared
-        // with $X (unlock without homing). Classic grbl's status report has no
-        // explicit homed flag, so the alarm transition is the honest signal.
-        if (isAlarm)
-            state.IsHomed = false;
-
         // Each status report fully describes the current pin/switch state, so the
         // accumulated signal flags are rebuilt from this report (Pn:/A:) rather than
         // OR-ed onto whatever tripped earlier. This keeps the signal LEDs live: a
@@ -171,6 +164,7 @@ public static class StatusReportParser
         var sawWPos = false;
         var sawMPos = false;
         var sawSdStream = false;
+        bool? reportedHomed = null;
 
         foreach (var field in fields.AsSpan(1))
         {
@@ -248,7 +242,31 @@ public static class StatusReportParser
                 // file; |SD:0..3 for the mount state on a full report.
                 sawSdStream |= ApplySdField(field.AsSpan(3), state);
             }
+            else if (field.StartsWith("H:", StringComparison.Ordinal))
+            {
+                // grblHAL: |H:1 (all homing-cycle axes homed) or |H:0, optionally
+                // followed by the homed-axis mask when single-axis homing is enabled.
+                // The report only carries H: when the homed state changed or after
+                // a $G request; classic grbl never sends it.
+                var value = field[2..];
+                var comma = value.IndexOf(',');
+                if (comma >= 0)
+                    value = value[..comma];
+                if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var flag)
+                    && flag is 0 or 1)
+                    reportedHomed = flag == 1;
+            }
         }
+
+        // An alarm always means the machine needs (re-)homing: the reported homed
+        // state is lost regardless of whether the alarm is then cleared with $X.
+        // Otherwise a controller-reported H: field is authoritative; when it is
+        // absent (classic grbl, ordinary reports between H: events) keep the
+        // sender's own memory from sending $H.
+        if (isAlarm)
+            state.IsHomed = false;
+        else if (reportedHomed is { } homed)
+            state.IsHomed = homed;
 
         // A controller-driven job ends with no dedicated event: the plugin simply
         // stops appending SD: to its reports. A full (0x87) report omits the field
