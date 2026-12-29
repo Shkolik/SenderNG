@@ -66,6 +66,8 @@ public class UpdateCheckFlowTests
         Assert.False(vm.LastUpdateCheck.HasDetail);
         Assert.Same(vm.LastUpdateCheck, Assert.Single(dialogs.ViewModels));
         Assert.Equal("Check for updates", Assert.Single(dialogs.Titles));
+        Assert.Equal((460d, 180d), Assert.Single(dialogs.PreferredSizes));
+        Assert.Equal((420d, 150d), Assert.Single(dialogs.MinSizes));
     }
 
     [Fact]
@@ -351,6 +353,8 @@ public class UpdateCheckFlowTests
     {
         public List<object> ViewModels { get; } = [];
         public List<string> Titles { get; } = [];
+        public List<(double Width, double Height)?> PreferredSizes { get; } = [];
+        public List<(double Width, double Height)?> MinSizes { get; } = [];
 
         public Task<bool?> ShowDialogAsync(string title, object viewModel,
             (double Width, double Height)? preferredSize = null,
@@ -358,6 +362,8 @@ public class UpdateCheckFlowTests
         {
             Titles.Add(title);
             ViewModels.Add(viewModel);
+            PreferredSizes.Add(preferredSize);
+            MinSizes.Add(minSize);
             return Task.FromResult<bool?>(true);
         }
     }

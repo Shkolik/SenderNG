@@ -140,6 +140,8 @@ public class UpdateShellHeadlessTests
             var install = window.GetVisualDescendants().OfType<Button>()
                 .Single(b => Equals(b.Content, "Download and install"));
             Assert.Same(vm.InstallCmd, install.Command);
+            Assert.True(window.Bounds.Width >= 420, $"dialog width was {window.Bounds.Width}");
+            Assert.True(window.Bounds.Height >= 150, $"dialog height was {window.Bounds.Height}");
             install.Command!.Execute(install.CommandParameter);
 
             Assert.True(installed);

@@ -38,6 +38,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:SenderNG.ViewModels"
              mc:Ignorable="d" d:DesignWidth="440"
+             MinWidth="420" MinHeight="150"
              x:Class="SenderNG.Views.UpdateCheckView"
              x:DataType="vm:UpdateCheckViewModel">
     <StackPanel Spacing="10" Margin="18">
