@@ -211,8 +211,12 @@ public sealed class UpdateInstaller : IUpdateInstaller
         return path;
     }
 
-    private static HttpClient CreateHttpClient() =>
-        new() { Timeout = TimeSpan.FromMinutes(5) };
+    private static HttpClient CreateHttpClient()
+    {
+        var client = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("SenderNG");
+        return client;
+    }
 }
 
 internal sealed class UpdatePlan

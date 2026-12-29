@@ -204,7 +204,8 @@ public static class HostSetup
                 viewFactory: sp.GetRequiredService<Func<IModule, object>>(),
                 statusSink: sp.GetRequiredService<StatusSink>(),
                 info: sp.GetRequiredService<CNC.Core.GrblInfoState>(),
-                updates: sp.GetRequiredService<IUpdateService>()));
+                updates: sp.GetRequiredService<IUpdateService>(),
+                installer: sp.GetRequiredService<IUpdateInstaller>()));
 
         // Module-facing program load path ("download to run"): the shell owns the
         // parse/validate/limits gate, plugins only hand it text and a display name.

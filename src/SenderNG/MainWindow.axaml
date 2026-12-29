@@ -63,8 +63,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         <!-- Row0: Menu + Toolbar (grid-column 0/3) -->
         <Border Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="4"
                 Background="{DynamicResource Sender.Bg.Chrome}" BorderBrush="{DynamicResource Sender.Border}" BorderThickness="0,0,0,1" HorizontalAlignment="Stretch">
-            <StackPanel HorizontalAlignment="Stretch">
-                <Menu Background="{DynamicResource Sender.Bg.Chrome}" CornerRadius="0">
+            <Grid RowDefinitions="Auto,Auto" HorizontalAlignment="Stretch">
+                <Menu Grid.Row="0" Background="{DynamicResource Sender.Bg.Chrome}" CornerRadius="0">
                     <MenuItem Header="{loc:Loc app.menu.file}">
                         <MenuItem Header="{loc:Loc app.menu.file.open}" Command="{Binding OpenFileCommand}" />
                         <MenuItem Header="{loc:Loc app.menu.file.save}" Command="{Binding SaveFileCommand}" />
@@ -106,7 +106,15 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                         <MenuItem Header="{loc:Loc app.menu.help.about}" Command="{Binding AboutCommand}" />
                     </MenuItem>
                 </Menu>
-                <Border x:Name="ToolbarBand" BorderBrush="{DynamicResource Sender.Border}" BorderThickness="0,1,0,0" Padding="4,2" Background="{DynamicResource Sender.Bg.Chrome}" HorizontalAlignment="Stretch">
+                <Button Grid.Row="0" Content="{Binding UpdateButtonText}"
+                        Command="{Binding InstallAvailableUpdateCommand}"
+                        IsVisible="{Binding IsUpdateButtonVisible}"
+                        ToolTip.Tip="{Binding UpdateButtonToolTip}"
+                        HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"
+                        Height="28" MinHeight="28" CornerRadius="0" FontSize="11" Padding="12,0"
+                        Background="{DynamicResource Sender.Bg.Button}"
+                        BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" />
+                <Border Grid.Row="1" x:Name="ToolbarBand" BorderBrush="{DynamicResource Sender.Border}" BorderThickness="0,1,0,0" Padding="4,2" Background="{DynamicResource Sender.Bg.Chrome}" HorizontalAlignment="Stretch">
 					<StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
 						<!-- Toolbox buttons square 48x48 icon-only with ToolTip, contour icons -->
 						<Button Command="{Binding ConnectCommand}" IsVisible="{Binding CanConnect}" ToolTip.Tip="{loc:Loc app.toolbar.connect}" Width="48" Height="48" MinHeight="48" CornerRadius="0" Background="{DynamicResource Sender.Bg.Button}" BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" Padding="0" HorizontalAlignment="Center" VerticalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
@@ -153,7 +161,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 				</Border>
-            </StackPanel>
+            </Grid>
         </Border>
 
         <!-- Col0 Row1: Left Border with 5 Expanders -->

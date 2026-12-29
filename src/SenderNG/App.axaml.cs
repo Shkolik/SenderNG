@@ -91,7 +91,11 @@ public partial class App : Application
 
             // The app starts disconnected; open the connect dialog right after
             // the window is shown so the user picks Serial / Network / Demo first.
-            desktop.MainWindow.Opened += (_, _) => _ = vm.ShowConnectDialogAsync();
+            desktop.MainWindow.Opened += (_, _) =>
+            {
+                _ = vm.ShowConnectDialogAsync();
+                _ = vm.CheckForUpdatesOnStartupAsync();
+            };
         }
 
         base.OnFrameworkInitializationCompleted();

@@ -43,11 +43,16 @@ namespace SenderNG.ViewModels;
 
 public sealed class UpdateCheckViewModel : ViewModelBase, IClosableDialog
 {
-    public UpdateCheckViewModel(UpdateCheckResult result, string currentVersion)
+    private readonly Action<UpdateInfo>? _install;
+
+    public UpdateCheckViewModel(
+        UpdateCheckResult result, string currentVersion, Action<UpdateInfo>? install = null)
     {
         Result = result;
         CurrentVersion = currentVersion;
+        _install = install;
         CloseCmd = new DelegateCommand(_ => CloseRequested?.Invoke(this, true));
+        InstallCmd = new DelegateCommand(_ => Install(), _ => CanInstall);
     }
 
     public UpdateCheckResult Result { get; }
@@ -56,6 +61,7 @@ public sealed class UpdateCheckViewModel : ViewModelBase, IClosableDialog
     public bool HasUpdate => Result.Status == UpdateCheckStatus.UpdateAvailable;
     public bool HasError => Result.Status == UpdateCheckStatus.Failed;
     public bool HasReleasePage => HasUpdate && Update is not null;
+    public bool CanInstall => HasUpdate && Update is not null && _install is not null;
     public string ReleaseUrl => Update?.ReleasePage.AbsoluteUri ?? string.Empty;
 
     public string Title => LocText.Resolve("update.check.title", "Check for updates");
@@ -73,14 +79,24 @@ public sealed class UpdateCheckViewModel : ViewModelBase, IClosableDialog
     public string Detail => Result.Status switch
     {
         UpdateCheckStatus.UpdateAvailable =>
-            LocText.Format("update.check.downloadHint",
-                "Current version: {0}. Download the new version from its release page.", CurrentVersion),
+            LocText.Format("update.check.detail", "Current version: {0}.", CurrentVersion),
         UpdateCheckStatus.Failed => Result.Error ?? string.Empty,
         _ => string.Empty
     };
 
     public bool HasDetail => !string.IsNullOrWhiteSpace(Detail);
+    public string InstallText => LocText.Resolve("update.check.install", "Download and install");
 
     public DelegateCommand CloseCmd { get; }
+    public DelegateCommand InstallCmd { get; }
     public event EventHandler<bool>? CloseRequested;
+
+    private void Install()
+    {
+        if (!CanInstall)
+            return;
+        var update = Update!;
+        CloseRequested?.Invoke(this, false);
+        _install!(update);
+    }
 }

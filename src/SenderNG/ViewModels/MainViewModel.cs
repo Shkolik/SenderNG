@@ -153,7 +153,11 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     private bool _disposed;
     private readonly Func<WorkParameters?>? _workParametersProvider;
     private readonly IUpdateService? _updates;
+    private readonly IUpdateInstaller? _installer;
+    private readonly Action? _shutdownForUpdate;
     private bool _checkingForUpdates;
+    private bool _installingUpdate;
+    private UpdateInfo? _startupUpdate;
     private readonly StatusSink? _statusSink;
     private readonly Action<string>? _statusSinkHandler;
     /// <summary>The machine-kinematics seam (registered by <c>HostSetup</c>). Null in
@@ -182,7 +186,9 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         IDialogService? dialogs = null,
         StatusSink? statusSink = null,
         CNC.Core.GrblInfoState? info = null,
-        IUpdateService? updates = null)
+        IUpdateService? updates = null,
+        IUpdateInstaller? installer = null,
+        Action? shutdownForUpdate = null)
     {
         ArgumentNullException.ThrowIfNull(grbl);
         ArgumentNullException.ThrowIfNull(settings);
@@ -198,6 +204,8 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         _fileDialogs = fileDialogs;
         _dialogs = dialogs;
         _updates = updates;
+        _installer = installer;
+        _shutdownForUpdate = shutdownForUpdate;
         _viewFactory = viewFactory;
         // IErrorReporter.Status(text) → status bar (plugins report, the host
         // surfaces — see ModuleErrorReporter).
@@ -318,7 +326,11 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         OpenMenuModuleCommand = new DelegateCommand(p => _ = OpenMenuModuleAsync(p as IModule));
         AboutCommand = new DelegateCommand(_ => _ = ShowAboutAsync());
         CheckForUpdatesCommand = new DelegateCommand(_ => _ = CheckForUpdatesAsync(),
-            _ => _updates is not null && _settingsService.Global.UpdatesEnabled && !_checkingForUpdates);
+            _ => _updates is not null && _settingsService.Global.UpdatesEnabled &&
+                 !_checkingForUpdates && !_installingUpdate);
+        InstallAvailableUpdateCommand = new DelegateCommand(_ => _ = InstallUpdateAsync(_startupUpdate),
+            _ => _startupUpdate is not null && _installer is not null &&
+                 _settingsService.Global.UpdatesEnabled && !_installingUpdate);
         _mdiHistoryIndex = MdiHistory.Count;
 
         // Cycle bar Start/Rewind enablement follows the loaded program rows; the
@@ -1353,6 +1365,22 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
 
     internal UpdateCheckViewModel? LastUpdateCheck { get; private set; }
 
+    public DelegateCommand InstallAvailableUpdateCommand { get; }
+
+    /// <summary>Startup-check result shown in the shell's top-right button; null when there is no offer.</summary>
+    internal UpdateInfo? StartupUpdate => _startupUpdate;
+
+    public bool IsUpdateButtonVisible =>
+        _startupUpdate is not null && _settingsService.Global.UpdatesEnabled;
+
+    public string UpdateButtonText => _installingUpdate
+        ? LocText.Resolve("update.button.installing", "Downloading update…")
+        : LocText.Resolve("update.button.available", "Update available");
+
+    public string UpdateButtonToolTip => _startupUpdate is null
+        ? string.Empty
+        : LocText.Format("update.button.tooltip", "Install SenderNG {0}", _startupUpdate.Version);
+
     public DelegateCommand SelectModuleCommand { get; }
 
     public ICommand SelectRecentCommand { get; }
@@ -1602,7 +1630,8 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
             var result = await _updates.CheckAsync(channel);
             if (_disposed)
                 return;
-            LastUpdateCheck = new UpdateCheckViewModel(result, AppVersion.Current);
+            LastUpdateCheck = new UpdateCheckViewModel(
+                result, AppVersion.Current, update => _ = InstallUpdateAsync(update));
             if (_dialogs is not null)
                 await _dialogs.ShowDialogAsync(LastUpdateCheck.Title, LastUpdateCheck);
         }
@@ -1612,6 +1641,88 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
             if (!_disposed)
                 CheckForUpdatesCommand.RaiseCanExecuteChanged();
         }
+    }
+
+    /// <summary>Opt-in startup check. It never opens a dialog or interrupts work;
+    /// a found release only surfaces the top-right update button.</summary>
+    internal async Task CheckForUpdatesOnStartupAsync()
+    {
+        if (_updates is null || !_settingsService.Global.UpdatesEnabled ||
+            !_settingsService.Global.CheckForUpdatesOnStartup ||
+            _checkingForUpdates || _installingUpdate)
+            return;
+        _checkingForUpdates = true;
+        CheckForUpdatesCommand.RaiseCanExecuteChanged();
+        try
+        {
+            var channel = UpdateChannels.Parse(_settingsService.Global.UpdateChannel);
+            var result = await _updates.CheckAsync(channel);
+            if (_disposed || !_settingsService.Global.UpdatesEnabled ||
+                result.Status != UpdateCheckStatus.UpdateAvailable || result.Update is null)
+                return;
+            _startupUpdate = result.Update;
+            NotifyUpdateUi();
+        }
+        catch (Exception)
+        {
+            // A background check is best-effort; Help -> Check reports failures on request.
+        }
+        finally
+        {
+            _checkingForUpdates = false;
+            if (!_disposed)
+                CheckForUpdatesCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    /// <summary>Downloads and stages on a worker, then hands off to the staged new
+    /// version and closes this instance. Machine activity always blocks a restart.</summary>
+    internal async Task InstallUpdateAsync(UpdateInfo? update)
+    {
+        if (update is null || _installer is null || _installingUpdate ||
+            !_settingsService.Global.UpdatesEnabled)
+            return;
+        if (IsConnected || IsControllerJobActive || _program is { IsRunning: true })
+        {
+            Status = LocText.Resolve("update.install.blocked",
+                "Disconnect from the controller and finish any active job before installing the update.");
+            return;
+        }
+
+        _installingUpdate = true;
+        NotifyUpdateUi();
+        try
+        {
+            var staged = await _installer.PrepareAsync(update);
+            if (_disposed)
+                return;
+            _installer.StartInstall(staged, Environment.ProcessId);
+            _startupUpdate = null;
+            NotifyUpdateUi();
+            if (_shutdownForUpdate is not null)
+            {
+                _shutdownForUpdate();
+                return;
+            }
+            if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+                desktop.Shutdown(0);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _installingUpdate = false;
+            Status = LocText.Format("update.install.failed",
+                "Could not install the update: {0}", ex.Message);
+            NotifyUpdateUi();
+        }
+    }
+
+    private void NotifyUpdateUi()
+    {
+        OnPropertyChanged(nameof(IsUpdateButtonVisible));
+        OnPropertyChanged(nameof(UpdateButtonText));
+        OnPropertyChanged(nameof(UpdateButtonToolTip));
+        InstallAvailableUpdateCommand.RaiseCanExecuteChanged();
+        CheckForUpdatesCommand.RaiseCanExecuteChanged();
     }
 
     /// <summary>
@@ -2249,6 +2360,8 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
             OnPropertyChanged(nameof(MachineStateDisplay));
             OnPropertyChanged(nameof(MachineStateTooltip));
             OnPropertyChanged(nameof(Status));
+            OnPropertyChanged(nameof(UpdateButtonText));
+            OnPropertyChanged(nameof(UpdateButtonToolTip));
             OnPropertyChanged(nameof(ControllerJobHint));
             OnPropertyChanged(nameof(ControllerJobText));
             // Re-render the alarm text in the new language without waiting for
@@ -2343,7 +2456,7 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         OnPropertyChanged(nameof(CenterTabs));
         OnPropertyChanged(nameof(StatusBarJogStep));
         OnPropertyChanged(nameof(StatusBarBlocks));
-        CheckForUpdatesCommand.RaiseCanExecuteChanged();
+        NotifyUpdateUi();
     }
 
     /// <summary>
