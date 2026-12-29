@@ -41,6 +41,19 @@ internal static class Program
 {
     private static async Task<int> Main(string[] args)
     {
+        if (ManifestCommand.IsCommand(args))
+        {
+            try
+            {
+                return ManifestCommand.Run(args);
+            }
+            catch (ReleaseManagerException ex)
+            {
+                Console.Error.WriteLine($"ReleaseManager: {ex.Message}");
+                return ex.ExitCode;
+            }
+        }
+
         var repoRoot = Directory.GetCurrentDirectory();
         if (!File.Exists(Path.Combine(repoRoot, "SenderNG.sln")))
         {

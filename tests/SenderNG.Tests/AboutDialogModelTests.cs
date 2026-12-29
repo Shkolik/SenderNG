@@ -37,6 +37,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using SenderNG.Core.Localization;
 using SenderNG.Core.Modules;
+using SenderNG.Services;
 using SenderNG.ViewModels;
 using Xunit;
 
@@ -95,6 +96,21 @@ public class AboutDialogModelTests
             [new PluginDependency("Dep", "1.0", "MIT")]).HasDependencies);
         Assert.False(new ModuleInfoItem("B", "1.0", "Author", "MIT").HasDependencies);
         Assert.False(new ModuleInfoItem("C", "1.0", "Author", "MIT", []).HasDependencies);
+    }
+
+    [Fact]
+    public void Version_reports_the_stamped_release_version()
+    {
+        var vm = new AboutViewModel();
+
+        Assert.Contains(AppVersion.Current, vm.Version);
+        Assert.StartsWith("SenderNG Version: " + AppVersion.Current, vm.BuildCopyText());
+    }
+
+    [Fact]
+    public void AppVersion_reads_the_release_version_assembly_metadata()
+    {
+        Assert.Equal("1.2.3-test", AppVersion.FromAssembly(typeof(AboutDialogModelTests).Assembly));
     }
 
     [Fact]

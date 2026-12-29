@@ -5,6 +5,7 @@ using System.Text;
 using SenderNG.Core.Commands;
 using SenderNG.Core.Modules;
 using SenderNG.Localization;
+using SenderNG.Services;
 
 namespace SenderNG.ViewModels;
 
@@ -49,8 +50,7 @@ public class AboutViewModel : ViewModelBase
     public IReadOnlyList<ThirdPartyLibrary> Libraries => ThirdPartyLibraries.List;
     public IReadOnlyList<ModuleInfoItem> Modules { get; }
 
-    private static string AssemblyVersion =>
-        typeof(AboutViewModel).Assembly.GetName().Version?.ToString() ?? "0.0.0";
+    private static string AssemblyVersion => AppVersion.Current;
 
     private static readonly TimeSpan CopyFeedbackDuration = TimeSpan.FromMilliseconds(2000);
     private int _copyGen;

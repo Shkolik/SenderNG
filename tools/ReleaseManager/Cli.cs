@@ -44,6 +44,7 @@ public static class Cli
     public const string Usage =
         """
         Usage: dotnet run --project tools/ReleaseManager [options]
+               dotnet run --project tools/ReleaseManager -- merge-manifest --dir <dir> --out <file>
 
           --include-plugins        stage all 1st-party and manifest 3rd-party plugins
           --plugins <id,id>        stage only the listed plugin ids (implies --include-plugins)

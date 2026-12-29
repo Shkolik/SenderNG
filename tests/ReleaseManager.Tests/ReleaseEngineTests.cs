@@ -77,6 +77,15 @@ public class ReleaseEngineTests
         Assert.True(File.Exists(Path.Combine(output, folder, $"SenderNG-0.1.0-{PlatformInfo.ZipSuffix(platform)}.zip")));
         Assert.True(File.Exists(Path.Combine(output, folder, "SHA256SUMS.txt")));
         Assert.Single(report.Artifacts);
+
+        var manifest = UpdateManifestFiles.Read(
+            Path.Combine(output, folder, $"manifest-{PlatformInfo.ZipSuffix(platform)}.json"));
+        Assert.Equal("0.1.0", manifest.Version);
+        Assert.Equal("v0.1.0", manifest.Tag);
+        Assert.Equal("stable", manifest.Channel);
+        var platformEntry = Assert.Single(manifest.Platforms).Value;
+        Assert.Equal($"SenderNG-0.1.0-{PlatformInfo.ZipSuffix(platform)}.zip", platformEntry.Core.Asset);
+        Assert.Equal("0.1.0", cli.PublishedReleaseVersion);
     }
 
     [Fact]
@@ -104,6 +113,12 @@ public class ReleaseEngineTests
         Assert.True(File.Exists(Path.Combine(pluginsRoot, "heightmap-viewer", "heightmap-viewer", "Locale", "en.json")));
         Assert.True(File.Exists(Path.Combine(output, PlatformInfo.FolderName(platform), $"SenderNG-plugin-heightmap-viewer-0.1.0-{PlatformInfo.ZipSuffix(platform)}.zip")));
         Assert.Contains("heightmap-viewer", report.PluginIds);
+
+        var manifest = UpdateManifestFiles.Read(
+            Path.Combine(output, PlatformInfo.FolderName(platform), $"manifest-{PlatformInfo.ZipSuffix(platform)}.json"));
+        var plugins = Assert.Single(manifest.Platforms).Value.Plugins;
+        Assert.Contains("excellon", plugins.Keys);
+        Assert.Equal("SenderNG.Modules.Excellon.dll", plugins["excellon"].Assembly);
     }
 
     [Fact]
@@ -155,6 +170,12 @@ public class ReleaseEngineTests
         var platformRoot = Path.Combine(output, PlatformInfo.FolderName(ReleasePlatform.Win64));
         Assert.True(File.Exists(Path.Combine(platformRoot, coreZip)));
         Assert.True(File.Exists(Path.Combine(platformRoot, pluginZip)));
+
+        var manifest = UpdateManifestFiles.Read(Path.Combine(platformRoot, "manifest-win64.json"));
+        Assert.Equal(stable ? "0.1.0" : "0.1.0-20261012", manifest.Version);
+        Assert.Equal(stable ? "v0.1.0" : "v0.1.0-20261012", manifest.Tag);
+        Assert.Equal(stable ? "stable" : "weekly", manifest.Channel);
+        Assert.Equal(stable ? "0.1.0" : "0.1.0-20261012", cli.PublishedReleaseVersion);
     }
 
     [Fact]
@@ -176,6 +197,24 @@ public class ReleaseEngineTests
 
         Assert.Equal("0.1.0", report.AppVersion);
         Assert.DoesNotContain(report.Artifacts, a => a.Contains("20261012", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task NoZip_skips_the_update_manifest()
+    {
+        var (repo, output, cli) = Setup();
+        cli.AppPublishDir = CompleteAppPublish(ReleasePlatform.Win64);
+
+        var engine = new ReleaseEngine(repo, cli, new SilentLog());
+        await engine.ReleaseAsync(new ReleaseOptions
+        {
+            OutputDir = output,
+            Platform = ReleasePlatform.Win64,
+            NoZip = true
+        });
+
+        var platformRoot = Path.Combine(output, "win64");
+        Assert.False(File.Exists(Path.Combine(platformRoot, "manifest-win64.json")));
     }
 
     [Fact]

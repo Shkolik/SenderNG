@@ -63,7 +63,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: release-win64
-          path: output/win64/*.zip
+          path: |
+            output/win64/*.zip
+            output/win64/manifest-*.json
           if-no-files-found: error
 
   build-linux:
@@ -88,13 +90,17 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: release-linux
-          path: output/linux/*.zip
+          path: |
+            output/linux/*.zip
+            output/linux/manifest-*.json
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         with:
           name: release-linux-arm64
-          path: output/linux-arm64/*.zip
+          path: |
+            output/linux-arm64/*.zip
+            output/linux-arm64/manifest-*.json
           if-no-files-found: error
 
   build-macos:
@@ -138,13 +144,17 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: release-macos-arm64
-          path: output/osx-arm64/*.zip
+          path: |
+            output/osx-arm64/*.zip
+            output/osx-arm64/manifest-*.json
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         with:
           name: release-macos-x64
-          path: output/osx-x64/*.zip
+          path: |
+            output/osx-x64/*.zip
+            output/osx-x64/manifest-*.json
           if-no-files-found: error
 
   publish:
@@ -154,6 +164,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
@@ -162,6 +176,8 @@ jobs:
         run: |
           mkdir -p release-assets
           mv release-win64/*.zip release-linux/*.zip release-linux-arm64/*.zip release-macos-arm64/*.zip release-macos-x64/*.zip release-assets/
+          mv release-*/manifest-*.json release-assets/
+          dotnet run --project tools/ReleaseManager -- merge-manifest --dir release-assets --out release-assets/update-manifest.json
           cd release-assets
           sha256sum *.zip > SHA256SUMS.txt
           echo "Assets: $(ls *.zip | wc -l) zips"
@@ -187,12 +203,12 @@ jobs:
             # would only cover that week and the feature work behind it would never appear.
             PREV_STABLE=$(gh release list --exclude-pre-releases --limit 1 --json tagName -q '.[0].tagName // ""' 2>/dev/null || true)
             if [ -n "$PREV_STABLE" ]; then
-              gh release create "$TAG" release-assets/*.zip release-assets/SHA256SUMS.txt --title "$TAG" --generate-notes --notes-start-tag "$PREV_STABLE"
+              gh release create "$TAG" release-assets/*.zip release-assets/SHA256SUMS.txt release-assets/update-manifest.json --title "$TAG" --generate-notes --notes-start-tag "$PREV_STABLE"
             else
-              gh release create "$TAG" release-assets/*.zip release-assets/SHA256SUMS.txt --title "$TAG" --generate-notes
+              gh release create "$TAG" release-assets/*.zip release-assets/SHA256SUMS.txt release-assets/update-manifest.json --title "$TAG" --generate-notes
             fi
           else
-            gh release create "$TAG" release-assets/*.zip release-assets/SHA256SUMS.txt --title "$TAG" --generate-notes --prerelease
+            gh release create "$TAG" release-assets/*.zip release-assets/SHA256SUMS.txt release-assets/update-manifest.json --title "$TAG" --generate-notes --prerelease
           fi
 
       - name: Prepend release header

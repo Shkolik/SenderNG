@@ -79,6 +79,18 @@ public class DotnetCliTests
             call.Arguments);
     }
 
+    [Fact]
+    public async Task PublishAppAsync_stamps_the_full_release_version()
+    {
+        var runner = new RecordingProcessRunner();
+        var cli = new DotnetCli(runner);
+
+        await cli.PublishAppAsync("/repo", ReleasePlatform.Win64, "out", "0.3.0-20261229");
+
+        var args = Assert.Single(runner.Calls).Arguments;
+        Assert.Contains("-p:ReleaseVersion=0.3.0-20261229", args);
+    }
+
     /// <summary>
     /// CI and the release gate must exclude the same test categories. Both spell the
     /// filter out by hand — the workflow in YAML, <see cref="DotnetCli"/> in C# — and

@@ -54,8 +54,11 @@ public sealed class FakeCli : ICli
         return Task.CompletedTask;
     }
 
-    public Task<string> PublishAppAsync(string repoRoot, ReleasePlatform platform, string outputDir, CancellationToken ct = default)
+    public string? PublishedReleaseVersion { get; private set; }
+
+    public Task<string> PublishAppAsync(string repoRoot, ReleasePlatform platform, string outputDir, string releaseVersion, CancellationToken ct = default)
     {
+        PublishedReleaseVersion = releaseVersion;
         Directory.CreateDirectory(outputDir);
         if (AppPublishDir is not null)
             CopyRecursive(AppPublishDir, outputDir);

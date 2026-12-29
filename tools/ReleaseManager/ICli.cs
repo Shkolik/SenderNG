@@ -40,7 +40,7 @@ namespace ReleaseManager;
 public interface ICli
 {
     Task TestAsync(string repoRoot, CancellationToken ct = default);
-    Task<string> PublishAppAsync(string repoRoot, ReleasePlatform platform, string outputDir, CancellationToken ct = default);
+    Task<string> PublishAppAsync(string repoRoot, ReleasePlatform platform, string outputDir, string releaseVersion, CancellationToken ct = default);
     Task<string> PublishPluginAsync(string repoRoot, string csprojPath, ReleasePlatform platform, string outputDir, CancellationToken ct = default);
     Task<string?> ReadVersionAsync(string repoRoot, string csprojPath, CancellationToken ct = default);
 }

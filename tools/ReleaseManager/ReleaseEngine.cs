@@ -96,7 +96,7 @@ public sealed class ReleaseEngine
 
             _log.Info("Publishing app...");
             ct.ThrowIfCancellationRequested();
-            var appPublish = await _cli.PublishAppAsync(_repoRoot, platform, Path.Combine(tmp, "app"), ct);
+            var appPublish = await _cli.PublishAppAsync(_repoRoot, platform, Path.Combine(tmp, "app"), appVersion, ct);
             var bundleDir = Path.Combine(platformRoot, "SenderNG");
             Curation.CopyBundle(appPublish, bundleDir, _log);
             StageLicense(bundleDir);
@@ -130,10 +130,15 @@ public sealed class ReleaseEngine
             ReleaseVerifier.Verify(bundleDir, platform);
 
             var artifacts = new List<string>();
+            ManifestPlatform? platformManifest = null;
             if (!options.NoZip)
             {
                 var bundleZip = Path.Combine(platformRoot, $"SenderNG-{appVersion}-{PlatformInfo.ZipSuffix(platform)}.zip");
                 ReleasePackage.CreateBundleZip(bundleDir, bundleZip);
+                platformManifest = new ManifestPlatform
+                {
+                    Core = UpdateManifestFiles.DescribeArtifact(bundleZip)
+                };
                 artifacts.Add(Path.GetFileName(bundleZip));
                 _log.Info($"zip: {Path.GetRelativePath(options.OutputDir, bundleZip)}");
 
@@ -145,12 +150,37 @@ public sealed class ReleaseEngine
                     var pluginVersion = pluginBase + suffix;
                     var pluginZip = Path.Combine(platformRoot, $"SenderNG-plugin-{plugin.Id}-{pluginVersion}-{PlatformInfo.ZipSuffix(platform)}.zip");
                     ReleasePackage.CreatePluginZip(Path.Combine(platformRoot, "plugins", plugin.Id), pluginZip);
+                    platformManifest.Plugins[plugin.Id] = UpdateManifestFiles.DescribePluginArtifact(
+                        pluginZip,
+                        pluginVersion,
+                        PluginStaging.OwnAssemblyFile(Path.Combine(platformRoot, "plugins", plugin.Id)));
                     artifacts.Add(Path.GetFileName(pluginZip));
                     _log.Info($"zip: {Path.GetRelativePath(options.OutputDir, pluginZip)}");
                 }
             }
 
             ReleasePackage.WriteChecksums(platformRoot, "SHA256SUMS.txt");
+            if (platformManifest is not null)
+            {
+                var manifest = new UpdateManifest
+                {
+                    Version = appVersion,
+                    Tag = "v" + appVersion,
+                    Channel = options.Stable ? "stable" : "weekly",
+                    Platforms = new Dictionary<string, ManifestPlatform>(StringComparer.Ordinal)
+                    {
+                        [PlatformInfo.ZipSuffix(platform)] = platformManifest
+                    }
+                };
+                var manifestPath = Path.Combine(
+                    platformRoot, $"{UpdateManifestFiles.FragmentPrefix}{PlatformInfo.ZipSuffix(platform)}.json");
+                UpdateManifestFiles.Write(manifestPath, manifest);
+                _log.Info($"manifest: {Path.GetRelativePath(options.OutputDir, manifestPath)}");
+            }
+            else
+            {
+                _log.Info("manifest skipped (--no-zip produces no publishable artifacts)");
+            }
 
             var fileCount = Directory.EnumerateFiles(platformRoot, "*", SearchOption.AllDirectories).Count();
             return new EngineReport(folder, appVersion, stagedPlugins, artifacts, fileCount);

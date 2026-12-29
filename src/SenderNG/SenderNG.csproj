@@ -6,7 +6,14 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\appIcon.ico</ApplicationIcon>
     <Version>0.3.0</Version>
+    <ReleaseVersion Condition="'$(ReleaseVersion)' == ''">$(Version)</ReleaseVersion>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- ReleaseManager stamps the complete release version (including a weekly
+         date suffix) through -p:ReleaseVersion. A plain dev build reports Version. -->
+    <AssemblyMetadata Include="ReleaseVersion" Value="$(ReleaseVersion)" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- Pinned to match Avalonia.Desktop/Win32/etc. below: a floating 12.* once

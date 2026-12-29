@@ -54,13 +54,13 @@ public sealed class DotnetCli : ICli
                 "--filter", "Category!=Hardware&Category!=GPU&Category!=Timing",
                 "--logger", "trx"));
 
-    public async Task<string> PublishAppAsync(string repoRoot, ReleasePlatform platform, string outputDir, CancellationToken ct = default)
+    public async Task<string> PublishAppAsync(string repoRoot, ReleasePlatform platform, string outputDir, string releaseVersion, CancellationToken ct = default)
     {
         await RunAsync(
             $"publish app for {PlatformInfo.Rid(platform)}",
             _runner.RunAsync(repoRoot, "dotnet", ct, "publish",
                 "src/SenderNG/SenderNG.csproj", "-c", "Release", "-r", PlatformInfo.Rid(platform),
-                "--self-contained", "true", "-o", outputDir));
+                "--self-contained", "true", "-o", outputDir, "-p:ReleaseVersion=" + releaseVersion));
         return outputDir;
     }
 
