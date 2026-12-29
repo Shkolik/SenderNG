@@ -61,6 +61,8 @@ public class UpdateCheckFlowTests
         Assert.Equal(UpdateChannel.Weekly, Assert.Single(handler.Channels));
         Assert.NotNull(vm.LastUpdateCheck);
         Assert.False(vm.LastUpdateCheck!.HasUpdate);
+        Assert.Equal("You are running latest version", vm.LastUpdateCheck.Headline);
+        Assert.False(vm.LastUpdateCheck.HasDetail);
         Assert.Same(vm.LastUpdateCheck, Assert.Single(dialogs.ViewModels));
         Assert.Equal("Check for updates", Assert.Single(dialogs.Titles));
     }
@@ -119,15 +121,17 @@ public class UpdateCheckFlowTests
     }
 
     [Fact]
-    public void Failed_result_shows_the_failure_detail()
+    public void Failed_result_hides_technical_details()
     {
         var vm = new UpdateCheckViewModel(UpdateCheckResult.Failed("rate limit"), "0.3.0");
 
         Assert.False(vm.HasUpdate);
         Assert.True(vm.HasError);
         Assert.False(vm.HasReleasePage);
-        Assert.Equal("rate limit", vm.Detail);
-        Assert.True(vm.HasDetail);
+        Assert.Equal("No updates found", vm.Headline);
+        Assert.DoesNotContain("rate limit", vm.Headline);
+        Assert.Equal(string.Empty, vm.Detail);
+        Assert.False(vm.HasDetail);
     }
 
     [Fact]
@@ -230,9 +234,10 @@ public class UpdateCheckFlowTests
     {
         var updates = new StubUpdateService { Result = UpdateCheckResult.Available(AvailableUpdate()) };
         var installer = new StubInstaller { Failure = new IOException("disk full") };
+        var log = new StubLog();
         var shutDown = false;
         using var vm = Build(updates, new StubDialogs(), enabled: true, checkOnStartup: true,
-            installer: installer, shutdown: () => shutDown = true);
+            installer: installer, shutdown: () => shutDown = true, updateLog: log);
         await vm.CheckForUpdatesOnStartupAsync();
 
         await vm.InstallUpdateAsync(vm.StartupUpdate);
@@ -241,8 +246,40 @@ public class UpdateCheckFlowTests
         Assert.Equal(0, installer.StartCount);
         Assert.True(vm.IsUpdateButtonVisible);
         Assert.True(vm.InstallAvailableUpdateCommand.CanExecute(null));
-        Assert.Contains("disk full", vm.Status);
-        Assert.Contains("Could not install", vm.Status);
+        Assert.DoesNotContain("disk full", vm.Status);
+        Assert.Equal("Could not install the update.", vm.Status);
+        Assert.Contains("disk full", Assert.Single(log.Messages));
+    }
+
+    [Fact]
+    public async Task Manual_check_failure_is_generic_and_logged()
+    {
+        const string technical = "Release v0.3.0 does not include update-manifest.json.";
+        var updates = new StubUpdateService { Result = UpdateCheckResult.Failed(technical) };
+        var log = new StubLog();
+        using var vm = Build(updates, new StubDialogs(), enabled: true, updateLog: log);
+
+        await vm.CheckForUpdatesAsync();
+
+        Assert.Equal("No updates found", vm.LastUpdateCheck!.Headline);
+        Assert.Equal(string.Empty, vm.LastUpdateCheck.Detail);
+        Assert.DoesNotContain("manifest", vm.LastUpdateCheck.Headline);
+        Assert.Contains(technical, Assert.Single(log.Messages));
+    }
+
+    [Fact]
+    public async Task Startup_check_failure_stays_silent_and_logs_the_cause()
+    {
+        var updates = new StubUpdateService { Result = UpdateCheckResult.Failed("GitHub returned 503") };
+        var dialogs = new StubDialogs();
+        var log = new StubLog();
+        using var vm = Build(updates, dialogs, enabled: true, checkOnStartup: true, updateLog: log);
+
+        await vm.CheckForUpdatesOnStartupAsync();
+
+        Assert.False(vm.IsUpdateButtonVisible);
+        Assert.Empty(dialogs.ViewModels);
+        Assert.Contains("GitHub returned 503", Assert.Single(log.Messages));
     }
 
     [Fact]
@@ -276,7 +313,7 @@ public class UpdateCheckFlowTests
     private static MainViewModel Build(
         IUpdateService updates, IDialogService dialogs, bool enabled,
         bool checkOnStartup = false, IUpdateInstaller? installer = null, Action? shutdown = null,
-        IGrblService? grbl = null)
+        IGrblService? grbl = null, IUpdateLog? updateLog = null)
     {
         var dir = Path.Combine(Path.GetTempPath(), "senderng-update-flow-" + Guid.NewGuid().ToString("N"));
         var settings = new SettingsService(dir);
@@ -293,7 +330,8 @@ public class UpdateCheckFlowTests
             dialogs: dialogs,
             updates: updates,
             installer: installer,
-            shutdownForUpdate: shutdown);
+            shutdownForUpdate: shutdown,
+            updateLog: updateLog);
     }
 
     private sealed class StubUpdateService : IUpdateService
@@ -356,5 +394,11 @@ public class UpdateCheckFlowTests
         public void Disconnect() { }
         public Task SendAsync(string line) => Task.CompletedTask;
         public void SendRealtime(byte code) { }
+    }
+
+    private sealed class StubLog : IUpdateLog
+    {
+        public List<string> Messages { get; } = [];
+        public void Write(string message) => Messages.Add(message);
     }
 }

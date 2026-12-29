@@ -70,6 +70,7 @@ internal static class UpdateApplyCommand
         if (string.IsNullOrWhiteSpace(plan) || !File.Exists(plan))
             return 1;
         var result = await UpdateApplyEngine.RunAsync(plan, waitPid, ct);
+        new UpdateLog().Write($"Update apply from '{plan}': {(result.Success ? "succeeded" : "failed")} - {result.Message}");
         try
         {
             await File.WriteAllTextAsync(

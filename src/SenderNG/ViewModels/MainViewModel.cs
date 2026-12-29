@@ -155,6 +155,7 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     private readonly IUpdateService? _updates;
     private readonly IUpdateInstaller? _installer;
     private readonly Action? _shutdownForUpdate;
+    private readonly IUpdateLog? _updateLog;
     private bool _checkingForUpdates;
     private bool _installingUpdate;
     private UpdateInfo? _startupUpdate;
@@ -188,7 +189,8 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         CNC.Core.GrblInfoState? info = null,
         IUpdateService? updates = null,
         IUpdateInstaller? installer = null,
-        Action? shutdownForUpdate = null)
+        Action? shutdownForUpdate = null,
+        IUpdateLog? updateLog = null)
     {
         ArgumentNullException.ThrowIfNull(grbl);
         ArgumentNullException.ThrowIfNull(settings);
@@ -206,6 +208,7 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         _updates = updates;
         _installer = installer;
         _shutdownForUpdate = shutdownForUpdate;
+        _updateLog = updateLog;
         _viewFactory = viewFactory;
         // IErrorReporter.Status(text) → status bar (plugins report, the host
         // surfaces — see ModuleErrorReporter).
@@ -1628,6 +1631,8 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         {
             var channel = UpdateChannels.Parse(_settingsService.Global.UpdateChannel);
             var result = await _updates.CheckAsync(channel);
+            if (result.Status == UpdateCheckStatus.Failed)
+                LogUpdateFailure("Manual", channel, result.Error);
             if (_disposed)
                 return;
             LastUpdateCheck = new UpdateCheckViewModel(
@@ -1657,6 +1662,8 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         {
             var channel = UpdateChannels.Parse(_settingsService.Global.UpdateChannel);
             var result = await _updates.CheckAsync(channel);
+            if (result.Status == UpdateCheckStatus.Failed)
+                LogUpdateFailure("Startup", channel, result.Error);
             if (_disposed || !_settingsService.Global.UpdatesEnabled ||
                 result.Status != UpdateCheckStatus.UpdateAvailable || result.Update is null)
                 return;
@@ -1710,11 +1717,16 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _installingUpdate = false;
-            Status = LocText.Format("update.install.failed",
-                "Could not install the update: {0}", ex.Message);
+            _updateLog?.Write(
+                $"Update installation failed (target {update.Version}, current {AppVersion.Current}): {ex}");
+            Status = LocText.Resolve("update.install.failed", "Could not install the update.");
             NotifyUpdateUi();
         }
     }
+
+    private void LogUpdateFailure(string trigger, UpdateChannel channel, string? error) =>
+        _updateLog?.Write(
+            $"{trigger} update check failed (channel {channel}, current {AppVersion.Current}): {error ?? "unknown error"}");
 
     private void NotifyUpdateUi()
     {

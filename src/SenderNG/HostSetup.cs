@@ -90,6 +90,7 @@ public static class HostSetup
         builder.Services.AddSingleton<IDialogService, AvaloniaDialogService>();
         builder.Services.AddSingleton<IUpdateService, UpdateService>();
         builder.Services.AddSingleton<IUpdateInstaller, UpdateInstaller>();
+        builder.Services.AddSingleton<IUpdateLog, UpdateLog>();
         // Status-bar sink + per-module error reporters: ModuleCatalog binds one
         // IErrorReporter per discovered module (keyed by module id) via this
         // factory; Status(text) reaches the status bar through the sink, which
@@ -205,7 +206,8 @@ public static class HostSetup
                 statusSink: sp.GetRequiredService<StatusSink>(),
                 info: sp.GetRequiredService<CNC.Core.GrblInfoState>(),
                 updates: sp.GetRequiredService<IUpdateService>(),
-                installer: sp.GetRequiredService<IUpdateInstaller>()));
+                installer: sp.GetRequiredService<IUpdateInstaller>(),
+                updateLog: sp.GetRequiredService<IUpdateLog>()));
 
         // Module-facing program load path ("download to run"): the shell owns the
         // parse/validate/limits gate, plugins only hand it text and a display name.
