@@ -127,6 +127,8 @@ public class UpdateShellHeadlessTests
                 _ => installed = true);
             window = new Window
             {
+                Width = 300,
+                Height = 110,
                 Content = new SenderNG.Views.UpdateCheckView { DataContext = vm }
             };
             window.Show();
@@ -140,8 +142,14 @@ public class UpdateShellHeadlessTests
             var install = window.GetVisualDescendants().OfType<Button>()
                 .Single(b => Equals(b.Content, "Download and install"));
             Assert.Same(vm.InstallCmd, install.Command);
-            Assert.True(window.Bounds.Width >= 420, $"dialog width was {window.Bounds.Width}");
-            Assert.True(window.Bounds.Height >= 150, $"dialog height was {window.Bounds.Height}");
+            Assert.True(window.Bounds.Width >= 280, $"dialog width was {window.Bounds.Width}");
+            Assert.True(window.Bounds.Height >= 100, $"dialog height was {window.Bounds.Height}");
+            var installRight = install.TranslatePoint(
+                new Point(install.Bounds.Width, 0), window)!.Value.X;
+            var installBottom = install.TranslatePoint(
+                new Point(0, install.Bounds.Height), window)!.Value.Y;
+            Assert.True(installRight <= 300, $"install button reached x={installRight}");
+            Assert.True(installBottom <= 110, $"install button reached y={installBottom}");
             install.Command!.Execute(install.CommandParameter);
 
             Assert.True(installed);

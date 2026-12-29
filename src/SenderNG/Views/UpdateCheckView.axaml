@@ -37,28 +37,28 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:SenderNG.ViewModels"
-             mc:Ignorable="d" d:DesignWidth="440"
-             MinWidth="420" MinHeight="150"
+             mc:Ignorable="d" d:DesignWidth="300"
+             MinWidth="280" MinHeight="100"
              x:Class="SenderNG.Views.UpdateCheckView"
              x:DataType="vm:UpdateCheckViewModel">
-    <StackPanel Spacing="10" Margin="18">
+    <StackPanel Spacing="6" Margin="12">
         <TextBlock Text="{Binding Headline}" FontSize="16" FontWeight="SemiBold"
                    Foreground="{DynamicResource Sender.Text.Primary}" TextWrapping="Wrap" />
         <TextBlock Text="{Binding Detail}" FontSize="12"
                    Foreground="{DynamicResource Sender.Text.Secondary}" TextWrapping="Wrap"
                    IsVisible="{Binding HasDetail}" />
-        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,8,0,0">
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,6,0,0">
             <Button Content="{Binding InstallText}" Command="{Binding InstallCmd}"
                     IsVisible="{Binding CanInstall}"
                     Height="28" MinHeight="28" CornerRadius="0" FontSize="11"
                     Background="{DynamicResource Sender.Bg.Button}"
                     BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1"
-                    Padding="14,0" />
+                    Padding="10,0" />
             <Button Content="{Binding CloseText}" Command="{Binding CloseCmd}"
                     Height="28" MinHeight="28" CornerRadius="0" FontSize="11"
                     Background="{DynamicResource Sender.Bg.Button}"
                     BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1"
-                    Padding="14,0" />
+                    Padding="10,0" />
         </StackPanel>
     </StackPanel>
 </UserControl>

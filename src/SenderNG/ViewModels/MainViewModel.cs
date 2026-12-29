@@ -1639,7 +1639,7 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
                 result, AppVersion.Current, update => _ = InstallUpdateAsync(update));
             if (_dialogs is not null)
                 await _dialogs.ShowDialogAsync(LastUpdateCheck.Title, LastUpdateCheck,
-                    preferredSize: (460, 180), minSize: (420, 150));
+                    preferredSize: (300, 110), minSize: (280, 100));
         }
         finally
         {
