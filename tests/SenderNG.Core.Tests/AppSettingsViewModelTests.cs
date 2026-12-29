@@ -836,8 +836,9 @@ public class AppSettingsViewModelTests
             {
                 var hotkeysGlobal = (AppSettingsGroupItem)withHotkeys.Groups[0];
                 Assert.IsType<AppearanceSettingsLeaf>(hotkeysGlobal.Children[1]);
+                Assert.IsType<UpdatesSettingsLeaf>(hotkeysGlobal.Children[2]);
                 var last = Assert.IsType<BackupSettingsLeaf>(hotkeysGlobal.Children[hotkeysGlobal.Children.Count - 1]);
-                Assert.Equal(3, hotkeysGlobal.Children.IndexOf(last));
+                Assert.Equal(4, hotkeysGlobal.Children.IndexOf(last));
             }
             finally
             {

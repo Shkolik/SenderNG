@@ -101,6 +101,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                         </MenuItem.ItemContainerTheme>
                     </MenuItem>
                     <MenuItem Header="{loc:Loc app.menu.help}">
+                        <MenuItem Header="{loc:Loc app.menu.help.checkUpdates}" Command="{Binding CheckForUpdatesCommand}" />
+                        <Separator />
                         <MenuItem Header="{loc:Loc app.menu.help.about}" Command="{Binding AboutCommand}" />
                     </MenuItem>
                 </Menu>

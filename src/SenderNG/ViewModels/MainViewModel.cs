@@ -46,6 +46,8 @@ using Microsoft.Extensions.DependencyInjection;
 using SenderNG.Localization;
 using SenderNG.Modules.Fixed;
 using SenderNG.Services;
+using SenderNG.Services.Updates;
+using SenderNG.Core.Updates;
 using SenderNG.ViewModels;
 using SenderNG.Core.Commands;
 using SenderNG.Core.Modules;
@@ -150,6 +152,8 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
     private bool _isRunning;
     private bool _disposed;
     private readonly Func<WorkParameters?>? _workParametersProvider;
+    private readonly IUpdateService? _updates;
+    private bool _checkingForUpdates;
     private readonly StatusSink? _statusSink;
     private readonly Action<string>? _statusSinkHandler;
     /// <summary>The machine-kinematics seam (registered by <c>HostSetup</c>). Null in
@@ -177,7 +181,8 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         IFileDialogService? fileDialogs = null,
         IDialogService? dialogs = null,
         StatusSink? statusSink = null,
-        CNC.Core.GrblInfoState? info = null)
+        CNC.Core.GrblInfoState? info = null,
+        IUpdateService? updates = null)
     {
         ArgumentNullException.ThrowIfNull(grbl);
         ArgumentNullException.ThrowIfNull(settings);
@@ -192,6 +197,7 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         _comPorts = comPorts;
         _fileDialogs = fileDialogs;
         _dialogs = dialogs;
+        _updates = updates;
         _viewFactory = viewFactory;
         // IErrorReporter.Status(text) → status bar (plugins report, the host
         // surfaces — see ModuleErrorReporter).
@@ -311,6 +317,8 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         MachineSettingsCommand = new DelegateCommand(_ => _ = ShowAppSettingsAsync(profiles: true));
         OpenMenuModuleCommand = new DelegateCommand(p => _ = OpenMenuModuleAsync(p as IModule));
         AboutCommand = new DelegateCommand(_ => _ = ShowAboutAsync());
+        CheckForUpdatesCommand = new DelegateCommand(_ => _ = CheckForUpdatesAsync(),
+            _ => _updates is not null && _settingsService.Global.UpdatesEnabled && !_checkingForUpdates);
         _mdiHistoryIndex = MdiHistory.Count;
 
         // Cycle bar Start/Rewind enablement follows the loaded program rows; the
@@ -1341,6 +1349,10 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
 
     public ICommand AboutCommand { get; }
 
+    public DelegateCommand CheckForUpdatesCommand { get; }
+
+    internal UpdateCheckViewModel? LastUpdateCheck { get; private set; }
+
     public DelegateCommand SelectModuleCommand { get; }
 
     public ICommand SelectRecentCommand { get; }
@@ -1575,6 +1587,31 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
             window.Show();
         else
             await window.ShowDialog(owner);
+    }
+
+    /// <summary>Manual Help check. Startup discovery uses the same service but never opens this dialog.</summary>
+    internal async Task CheckForUpdatesAsync()
+    {
+        if (_updates is null || !_settingsService.Global.UpdatesEnabled || _checkingForUpdates)
+            return;
+        _checkingForUpdates = true;
+        CheckForUpdatesCommand.RaiseCanExecuteChanged();
+        try
+        {
+            var channel = UpdateChannels.Parse(_settingsService.Global.UpdateChannel);
+            var result = await _updates.CheckAsync(channel);
+            if (_disposed)
+                return;
+            LastUpdateCheck = new UpdateCheckViewModel(result, AppVersion.Current);
+            if (_dialogs is not null)
+                await _dialogs.ShowDialogAsync(LastUpdateCheck.Title, LastUpdateCheck);
+        }
+        finally
+        {
+            _checkingForUpdates = false;
+            if (!_disposed)
+                CheckForUpdatesCommand.RaiseCanExecuteChanged();
+        }
     }
 
     /// <summary>
@@ -2306,6 +2343,7 @@ public class MainViewModel : ViewModelBase, IDisposable, IProgramHost
         OnPropertyChanged(nameof(CenterTabs));
         OnPropertyChanged(nameof(StatusBarJogStep));
         OnPropertyChanged(nameof(StatusBarBlocks));
+        CheckForUpdatesCommand.RaiseCanExecuteChanged();
     }
 
     /// <summary>

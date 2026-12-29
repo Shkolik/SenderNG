@@ -202,6 +202,10 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                                           x:DataType="vm:AppearanceSettingsLeaf">
                                 <TextBlock Text="{Binding Name}" FontSize="11" Foreground="{DynamicResource Sender.Text.Strong}" Margin="2,2" />
                             </DataTemplate>
+                            <DataTemplate DataType="{x:Type vm:UpdatesSettingsLeaf}"
+                                          x:DataType="vm:UpdatesSettingsLeaf">
+                                <TextBlock Text="{Binding Name}" FontSize="11" Foreground="{DynamicResource Sender.Text.Strong}" Margin="2,2" />
+                            </DataTemplate>
 
                             <!-- Module leaf -->
                             <DataTemplate DataType="{x:Type vm:ModuleSettingsLeaf}"
@@ -527,6 +531,44 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                                                 </DataTemplate>
                                             </ComboBox.ItemTemplate>
                                         </ComboBox>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </DataTemplate>
+
+                            <!-- Updates -->
+                            <DataTemplate DataType="{x:Type vm:UpdatesSettingsLeaf}"
+                                          x:DataType="vm:UpdatesSettingsLeaf">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <StackPanel Orientation="Vertical" Spacing="10" Margin="0,2,10,4">
+                                        <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource Sender.Text.Strong}" />
+                                        <TextBlock Text="{Binding Description}" FontSize="11"
+                                                   Foreground="{DynamicResource Sender.Text.Secondary}" TextWrapping="Wrap"
+                                                   IsVisible="{Binding HasDescription}" />
+                                        <Rectangle Height="1" Fill="{DynamicResource Sender.Divider}"
+                                                   IsVisible="{Binding HasDescription}" />
+                                        <CheckBox Content="{Binding EnabledLabel}"
+                                                  IsChecked="{Binding UpdatesEnabled, Mode=TwoWay}" FontSize="12" />
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <TextBlock Text="{Binding ChannelLabel}" FontSize="11"
+                                                       Foreground="{DynamicResource Sender.Text.Secondary}"
+                                                       VerticalAlignment="Center" />
+                                            <ComboBox ItemsSource="{Binding ChannelOptions}"
+                                                      SelectedItem="{Binding SelectedChannel, Mode=TwoWay}"
+                                                      IsEnabled="{Binding CanConfigure}"
+                                                      Width="180" Height="26" MinHeight="26" FontSize="12"
+                                                      CornerRadius="0" BorderBrush="{DynamicResource Sender.Border.Input}"
+                                                      BorderThickness="1" VerticalContentAlignment="Center">
+                                                <ComboBox.ItemTemplate>
+                                                    <DataTemplate x:DataType="vm:UpdateChannelOption">
+                                                        <TextBlock Text="{Binding Label}" />
+                                                    </DataTemplate>
+                                                </ComboBox.ItemTemplate>
+                                            </ComboBox>
+                                        </StackPanel>
+                                        <CheckBox Content="{Binding CheckOnStartupLabel}"
+                                                  IsChecked="{Binding CheckOnStartup, Mode=TwoWay}"
+                                                  IsEnabled="{Binding CanConfigure}" FontSize="12" />
                                     </StackPanel>
                                 </ScrollViewer>
                             </DataTemplate>

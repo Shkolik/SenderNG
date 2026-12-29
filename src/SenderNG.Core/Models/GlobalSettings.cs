@@ -69,4 +69,13 @@ public class GlobalSettings
     /// Absent = the action's default; <c>"(none)"</c>/empty = deliberately unbound.
     /// App-level (a machine swap must not change the keyboard).</summary>
     public Dictionary<string, string> Hotkeys { get; set; } = new();
+
+    /// <summary>Updates are enabled. Off disables both proactive checks and Help checking.</summary>
+    public bool UpdatesEnabled { get; set; } = true;
+
+    /// <summary>Release stream: "stable" (formal releases) or "weekly" (weekly previews and newer stables).</summary>
+    public string UpdateChannel { get; set; } = "stable";
+
+    /// <summary>Check silently after startup and show the update button when a release is available.</summary>
+    public bool CheckForUpdatesOnStartup { get; set; }
 }

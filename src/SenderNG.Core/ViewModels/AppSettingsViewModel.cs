@@ -1870,6 +1870,7 @@ public class AppSettingsViewModel : ViewModelBase, IClosableDialog, IDisposable
     private readonly List<AppSettingsLeaf> _globalLeaves = new();
     private ProfileSettingsLeaf? _profilesLeaf;
     private BackupSettingsLeaf? _backupLeaf;
+    private UpdatesSettingsLeaf? _updatesLeaf;
     private readonly HotkeyService? _hotkeys;
     private HotkeysSettingsLeaf? _hotkeysLeaf;
     private readonly IMachineKinematicsProvider? _machines;
@@ -2067,6 +2068,10 @@ public class AppSettingsViewModel : ViewModelBase, IClosableDialog, IDisposable
             LeafName("appearance", "Appearance"),
             LeafDescription("appearance", "Interface language and theme. Applied immediately."));
         _globalLeaves.Add(appearanceLeaf);
+        _updatesLeaf = new UpdatesSettingsLeaf(_settingsService, Resolve,
+            LeafName("updates", "Updates"),
+            LeafDescription("updates", "Application update checks and release channel."));
+        _globalLeaves.Add(_updatesLeaf);
         if (_hotkeys is not null)
         {
             _hotkeysLeaf = new HotkeysSettingsLeaf(_hotkeys, Resolve, _moduleById.Values,
@@ -2192,6 +2197,10 @@ public class AppSettingsViewModel : ViewModelBase, IClosableDialog, IDisposable
         appearance?.RelocalizeTheme(
             Resolve("appSettings.theme.label", "Theme"),
             Resolve);
+        _updatesLeaf?.Relocalize(
+            LeafName("updates", "Updates"),
+            LeafDescription("updates", "Application update checks and release channel."));
+        _updatesLeaf?.RelocalizeAll();
 
         foreach (var leaf in ModuleLeaves)
         {

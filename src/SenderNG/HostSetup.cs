@@ -38,6 +38,7 @@ using CNC.Core.Abstractions;
 using CNC.Core.Services;
 using SenderNG.Localization;
 using SenderNG.Services;
+using SenderNG.Services.Updates;
 using SenderNG.ViewModels;
 using SenderNG.Core.Modules;
 
@@ -87,6 +88,7 @@ public static class HostSetup
         builder.Services.AddSingleton<IComPortService, SerialComPortService>();
         builder.Services.AddSingleton<IFileDialogService, AvaloniaFileDialogService>();
         builder.Services.AddSingleton<IDialogService, AvaloniaDialogService>();
+        builder.Services.AddSingleton<IUpdateService, UpdateService>();
         // Status-bar sink + per-module error reporters: ModuleCatalog binds one
         // IErrorReporter per discovered module (keyed by module id) via this
         // factory; Status(text) reaches the status bar through the sink, which
@@ -102,6 +104,7 @@ public static class HostSetup
         viewFactory.Register<CNC.Core.ViewModels.RotateProgramViewModel, Views.RotateProgramView>();
         viewFactory.Register<CNC.Core.ViewModels.ArcsToLinesProgramViewModel, Views.ArcsToLinesProgramView>();
         viewFactory.Register<CNC.Core.ViewModels.WrapProgramViewModel, Views.WrapProgramView>();
+        viewFactory.Register<UpdateCheckViewModel, Views.UpdateCheckView>();
         viewFactory.Register<Modules.Fixed.GrblSettingsViewModel, Modules.Fixed.GrblSettingsView>();
         viewFactory.Register<Modules.Plugins.StepperCalibrationViewModel, Modules.Plugins.StepperCalibrationView>();
         builder.Services.AddSingleton<IViewFactory>(viewFactory);
@@ -199,7 +202,8 @@ public static class HostSetup
                 modules: sp.GetServices<IModule>(),
                 viewFactory: sp.GetRequiredService<Func<IModule, object>>(),
                 statusSink: sp.GetRequiredService<StatusSink>(),
-                info: sp.GetRequiredService<CNC.Core.GrblInfoState>()));
+                info: sp.GetRequiredService<CNC.Core.GrblInfoState>(),
+                updates: sp.GetRequiredService<IUpdateService>()));
 
         // Module-facing program load path ("download to run"): the shell owns the
         // parse/validate/limits gate, plugins only hand it text and a display name.
