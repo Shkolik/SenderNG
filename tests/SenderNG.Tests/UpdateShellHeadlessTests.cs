@@ -150,6 +150,7 @@ public class UpdateShellHeadlessTests
                 new Point(0, install.Bounds.Height), window)!.Value.Y;
             Assert.True(installRight <= 300, $"install button reached x={installRight}");
             Assert.True(installBottom <= 110, $"install button reached y={installBottom}");
+            Assert.True(installBottom >= 95, $"install button should sit at the bottom, y={installBottom}");
             install.Command!.Execute(install.CommandParameter);
 
             Assert.True(installed);
