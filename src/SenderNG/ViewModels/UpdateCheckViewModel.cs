@@ -72,7 +72,7 @@ public sealed class UpdateCheckViewModel : ViewModelBase, IClosableDialog
         UpdateCheckStatus.UpdateAvailable =>
             LocText.Format("update.check.available", "Version {0} is available.", Update!.Version),
         UpdateCheckStatus.UpToDate =>
-            LocText.Resolve("update.check.current", "You are running latest version"),
+            LocText.Format("update.check.current", "SenderNG {0} is up to date.", CurrentVersion),
         _ => LocText.Resolve("update.check.failed", "No updates found")
     };
 

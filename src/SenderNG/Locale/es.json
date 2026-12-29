@@ -522,7 +522,7 @@
     "about.version": "Versión: {0}",
     "update.check.title": "Buscar actualizaciones",
     "update.check.available": "La versión {0} está disponible.",
-    "update.check.current": "Está utilizando la última versión",
+    "update.check.current": "SenderNG {0} está actualizado.",
     "update.check.failed": "No se encontraron actualizaciones",
     "update.check.detail": "Versión actual: {0}.",
     "update.check.install": "Descargar e instalar",

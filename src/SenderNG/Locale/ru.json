@@ -612,7 +612,7 @@
     "about.version": "Версия: {0}",
     "update.check.title": "Проверка обновлений",
     "update.check.available": "Доступна версия {0}.",
-    "update.check.current": "У вас установлена последняя версия",
+    "update.check.current": "SenderNG {0} — последняя версия.",
     "update.check.failed": "Обновления не найдены",
     "update.check.detail": "Текущая версия: {0}.",
     "update.check.install": "Скачать и установить",

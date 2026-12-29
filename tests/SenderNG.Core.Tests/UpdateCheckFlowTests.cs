@@ -61,7 +61,8 @@ public class UpdateCheckFlowTests
         Assert.Equal(UpdateChannel.Weekly, Assert.Single(handler.Channels));
         Assert.NotNull(vm.LastUpdateCheck);
         Assert.False(vm.LastUpdateCheck!.HasUpdate);
-        Assert.Equal("You are running latest version", vm.LastUpdateCheck.Headline);
+        Assert.Contains("SenderNG", vm.LastUpdateCheck.Headline);
+        Assert.Contains("is up to date", vm.LastUpdateCheck.Headline);
         Assert.False(vm.LastUpdateCheck.HasDetail);
         Assert.Same(vm.LastUpdateCheck, Assert.Single(dialogs.ViewModels));
         Assert.Equal("Check for updates", Assert.Single(dialogs.Titles));
