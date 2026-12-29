@@ -1,4 +1,4 @@
-﻿
+
 /*
 
 Copyright (c) 2026 Andrew Shkolik
@@ -34,6 +34,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 using Avalonia;
 using System;
+using SenderNG.Services.Updates;
 
 namespace SenderNG;
 
@@ -43,8 +44,13 @@ class Program
     // SynchronizationContext-reliant code before AppMain is called: things aren't initialized
     // yet and stuff might break.
     [STAThread]
-    public static void Main(string[] args)
+    public static async Task<int> Main(string[] args)
     {
+        // The staged new version runs this headless mode to replace the old folder.
+        // It must execute before any Avalonia or single-window setup.
+        if (UpdateApplyCommand.IsApply(args))
+            return await UpdateApplyCommand.RunAsync(args);
+
         // Avalonia's lifetime leaves command-line args to Program; App's
         // OnFrameworkInitializationCompleted needs them when it builds the host
         // (e.g. --locale <code>), so stash them before the lifetime takes over.
@@ -56,7 +62,7 @@ class Program
             new System.Diagnostics.TextWriterTraceListener(System.Console.Error));
         System.Diagnostics.Trace.AutoFlush = true;
 #endif
-        BuildAvaloniaApp()
+        return BuildAvaloniaApp()
             .StartWithClassicDesktopLifetime(args);
     }
 

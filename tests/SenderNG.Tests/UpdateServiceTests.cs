@@ -296,6 +296,7 @@ public class UpdateServiceTests
             version,
             tag,
             channel,
+            userData = new[] { "global.json", "profiles" },
             platforms = new Dictionary<string, object>
             {
                 [platform] = new

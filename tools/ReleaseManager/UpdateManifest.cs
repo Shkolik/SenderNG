@@ -61,6 +61,7 @@ public sealed class UpdateManifest
     public string Version { get; init; } = string.Empty;
     public string Tag { get; init; } = string.Empty;
     public string Channel { get; init; } = string.Empty;
+    public IReadOnlyList<string> UserData { get; init; } = UpdateManifestFiles.DefaultUserData;
     public Dictionary<string, ManifestPlatform> Platforms { get; init; } = new(StringComparer.Ordinal);
 }
 
@@ -68,6 +69,17 @@ public static class UpdateManifestFiles
 {
     public const string FinalFileName = "update-manifest.json";
     public const string FragmentPrefix = "manifest-";
+
+    /// <summary>Paths inside the portable install owned by the user, not by a release.
+    /// The updater backs these up from the old install and restores them into the new one.</summary>
+    public static readonly IReadOnlyList<string> DefaultUserData =
+    [
+        "global.json",
+        "profiles",
+        "probing.json",
+        "heightmap.hmap.json",
+        "grbl-settings-demo.txt"
+    ];
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -116,6 +128,10 @@ public static class UpdateManifestFiles
             throw new StagingException($"Update manifest '{path}' is missing version, tag, or channel.");
         if (manifest.Platforms.Count == 0)
             throw new StagingException($"Update manifest '{path}' contains no platforms.");
+        if (manifest.UserData.Count == 0 || manifest.UserData.Any(p =>
+                string.IsNullOrWhiteSpace(p) || Path.IsPathRooted(p) ||
+                p.Split('/', '\\').Any(segment => segment is ".." or "")))
+            throw new StagingException($"Update manifest '{path}' has an invalid user-data path.");
         foreach (var (platform, entry) in manifest.Platforms)
         {
             if (entry.Core is null || string.IsNullOrWhiteSpace(entry.Core.Asset) ||
@@ -149,6 +165,8 @@ public static class UpdateManifestFiles
                 throw new StagingException(
                     $"Update manifest fragments disagree on release identity: " +
                     $"'{first.Version}/{first.Tag}/{first.Channel}' versus '{fragment.Version}/{fragment.Tag}/{fragment.Channel}'.");
+            if (!fragment.UserData.SequenceEqual(first.UserData))
+                throw new StagingException("Update manifest fragments disagree on user-data paths.");
             foreach (var (platform, entry) in fragment.Platforms)
             {
                 if (!platforms.TryAdd(platform, entry))
@@ -161,6 +179,7 @@ public static class UpdateManifestFiles
             Version = first.Version,
             Tag = first.Tag,
             Channel = first.Channel,
+            UserData = first.UserData,
             Platforms = platforms
         };
     }

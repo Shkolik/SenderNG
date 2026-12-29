@@ -89,6 +89,7 @@ public static class HostSetup
         builder.Services.AddSingleton<IFileDialogService, AvaloniaFileDialogService>();
         builder.Services.AddSingleton<IDialogService, AvaloniaDialogService>();
         builder.Services.AddSingleton<IUpdateService, UpdateService>();
+        builder.Services.AddSingleton<IUpdateInstaller, UpdateInstaller>();
         // Status-bar sink + per-module error reporters: ModuleCatalog binds one
         // IErrorReporter per discovered module (keyed by module id) via this
         // factory; Status(text) reaches the status bar through the sink, which

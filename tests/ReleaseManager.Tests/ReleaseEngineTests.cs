@@ -83,6 +83,8 @@ public class ReleaseEngineTests
         Assert.Equal("0.1.0", manifest.Version);
         Assert.Equal("v0.1.0", manifest.Tag);
         Assert.Equal("stable", manifest.Channel);
+        Assert.Contains("global.json", manifest.UserData);
+        Assert.Contains("profiles", manifest.UserData);
         var platformEntry = Assert.Single(manifest.Platforms).Value;
         Assert.Equal($"SenderNG-0.1.0-{PlatformInfo.ZipSuffix(platform)}.zip", platformEntry.Core.Asset);
         Assert.Equal("0.1.0", cli.PublishedReleaseVersion);

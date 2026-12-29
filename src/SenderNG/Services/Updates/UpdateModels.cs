@@ -78,6 +78,7 @@ public sealed class UpdateManifestData
     public string Version { get; init; } = string.Empty;
     public string Tag { get; init; } = string.Empty;
     public string Channel { get; init; } = string.Empty;
+    public IReadOnlyList<string> UserData { get; init; } = [];
     public Dictionary<string, UpdateManifestPlatform> Platforms { get; init; } =
         new(StringComparer.Ordinal);
 }

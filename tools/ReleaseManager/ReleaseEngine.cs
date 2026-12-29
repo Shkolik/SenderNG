@@ -167,6 +167,7 @@ public sealed class ReleaseEngine
                     Version = appVersion,
                     Tag = "v" + appVersion,
                     Channel = options.Stable ? "stable" : "weekly",
+                    UserData = UpdateManifestFiles.DefaultUserData,
                     Platforms = new Dictionary<string, ManifestPlatform>(StringComparer.Ordinal)
                     {
                         [PlatformInfo.ZipSuffix(platform)] = platformManifest

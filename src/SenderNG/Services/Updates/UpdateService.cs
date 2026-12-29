@@ -104,6 +104,8 @@ public sealed class UpdateService : IUpdateService
             if (!string.Equals(manifest.Channel, "stable", StringComparison.Ordinal) &&
                 !string.Equals(manifest.Channel, "weekly", StringComparison.Ordinal))
                 throw new UpdateCheckException("The update manifest names an unknown release channel.");
+            if (manifest.UserData.Count == 0 || manifest.UserData.Any(path => !IsSafeRelativePath(path)))
+                throw new UpdateCheckException("The update manifest has an invalid user-data path.");
             if (channel == UpdateChannel.Stable &&
                 (release.Prerelease || manifest.Channel != "stable"))
                 throw new UpdateCheckException("The stable channel returned a non-stable release.");
@@ -208,6 +210,14 @@ public sealed class UpdateService : IUpdateService
 
     private static string TrimTag(string tag) =>
         tag.StartsWith('v') ? tag[1..] : tag;
+
+    private static bool IsSafeRelativePath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || Path.IsPathRooted(path))
+            return false;
+        return !path.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries)
+            .Any(segment => segment is "." or "..");
+    }
 
     private static string UserAgentVersion(string version)
     {
