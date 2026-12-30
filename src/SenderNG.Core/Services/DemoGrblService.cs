@@ -49,6 +49,7 @@ public class DemoGrblService : IGrblService, IGrblSettingsProvider, IDisposable
     private int _distanceMode = 90; // modal G90/G91
     private int _unitsMode = 21; // modal G20/G21
     private double _lastSpeed;
+    private bool _spindleOn;
     // Per-axis work offset: machine = work + offset. G92 shifts this so the
     // work coordinate takes the requested value while the machine stays put.
     private double[] _workOffset = [];
@@ -242,13 +243,14 @@ public class DemoGrblService : IGrblService, IGrblSettingsProvider, IDisposable
                 case GrblRealtime.RapidOvrReset: state.RapidOvr = 100; break;
                 case GrblRealtime.RapidOvrMedium: state.RapidOvr = 50; break;
                 case GrblRealtime.RapidOvrLow: state.RapidOvr = 25; break;
-                case GrblRealtime.SpindleOvrReset: state.SpindleOvr = 100; break;
-                case GrblRealtime.SpindleOvrCoarsePlus: state.SpindleOvr = Math.Min(200, state.SpindleOvr + 10); break;
-                case GrblRealtime.SpindleOvrCoarseMinus: state.SpindleOvr = Math.Max(10, state.SpindleOvr - 10); break;
-                case GrblRealtime.SpindleOvrFinePlus: state.SpindleOvr = Math.Min(200, state.SpindleOvr + 1); break;
-                case GrblRealtime.SpindleOvrFineMinus: state.SpindleOvr = Math.Max(10, state.SpindleOvr - 1); break;
+                case GrblRealtime.SpindleOvrReset: SetSpindleOvr(state, 100); break;
+                case GrblRealtime.SpindleOvrCoarsePlus: SetSpindleOvr(state, Math.Min(200, state.SpindleOvr + 10)); break;
+                case GrblRealtime.SpindleOvrCoarseMinus: SetSpindleOvr(state, Math.Max(10, state.SpindleOvr - 10)); break;
+                case GrblRealtime.SpindleOvrFinePlus: SetSpindleOvr(state, Math.Min(200, state.SpindleOvr + 1)); break;
+                case GrblRealtime.SpindleOvrFineMinus: SetSpindleOvr(state, Math.Max(10, state.SpindleOvr - 1)); break;
                 case GrblRealtime.SpindleStopToggle:
-                    state.Speed = state.Speed > 0 ? 0 : _lastSpeed;
+                    _spindleOn = !_spindleOn;
+                    UpdateSpindleSpeed(state);
                     break;
                 // Cycle controls: mirror the controller's state transitions so the
                 // demo responds visibly to the cycle bar (grbl soft-reset semantics).
@@ -288,6 +290,17 @@ public class DemoGrblService : IGrblService, IGrblSettingsProvider, IDisposable
             _subject.OnNext(state);
         }
     }
+
+    // grbl reports the override-applied RPM in FS:; keep the programmed S word
+    // as the baseline and recompute the live value when the override changes.
+    private void SetSpindleOvr(MachineState state, int ovr)
+    {
+        state.SpindleOvr = ovr;
+        UpdateSpindleSpeed(state);
+    }
+
+    private void UpdateSpindleSpeed(MachineState state) =>
+        state.Speed = _spindleOn ? _lastSpeed * state.SpindleOvr / 100d : 0;
 
     public Task<IReadOnlyList<string>> GetSettingLinesAsync()
     {
@@ -738,8 +751,8 @@ public class DemoGrblService : IGrblService, IGrblSettingsProvider, IDisposable
 
             if (letter == 'S' && double.TryParse(part[1..], System.Globalization.CultureInfo.InvariantCulture, out var speed))
             {
-                state.Speed = speed;
                 _lastSpeed = speed;
+                UpdateSpindleSpeed(state);
                 continue;
             }
 
@@ -750,11 +763,14 @@ public class DemoGrblService : IGrblService, IGrblSettingsProvider, IDisposable
                 {
                     case "3":
                     case "4":
-                        if (state.Speed == 0)
-                            state.Speed = _lastSpeed > 0 ? _lastSpeed : 1000;
+                        _spindleOn = true;
+                        if (_lastSpeed <= 0)
+                            _lastSpeed = 1000;
+                        UpdateSpindleSpeed(state);
                         break;
                     case "5":
-                        state.Speed = 0;
+                        _spindleOn = false;
+                        UpdateSpindleSpeed(state);
                         break;
                 }
                 continue;

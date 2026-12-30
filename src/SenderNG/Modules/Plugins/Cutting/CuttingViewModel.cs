@@ -80,10 +80,7 @@ public class CuttingViewModel : ViewModelBase
         private set
         {
             if (SetField(ref _spindleOvr, value))
-            {
-                OnPropertyChanged(nameof(Speed));
                 OnPropertyChanged(nameof(SpindleRpm));
-            }
         }
     }
 
@@ -94,28 +91,34 @@ public class CuttingViewModel : ViewModelBase
         private set => SetField(ref _feed, value);
     }
 
-    private double _rawSpeed;
+    private double _liveSpeed;
+    /// <summary>Live spindle speed from the controller's FS: field. grbl and
+    /// grblHAL already apply the speed override to this value.</summary>
     public double Speed
     {
-        get => _rawSpeed * SpindleOvr / 100d;
+        get => _liveSpeed;
         private set
         {
-            if (SetField(ref _rawSpeed, value, nameof(Speed)))
+            if (SetField(ref _liveSpeed, value, nameof(Speed)))
             {
                 OnPropertyChanged(nameof(IsSpindleOn));
                 // Direction buttons only make sense while the spindle is stopped.
                 SpindleCwCommand?.RaiseCanExecuteChanged();
                 SpindleCcwCommand?.RaiseCanExecuteChanged();
-                // Keep the last commanded S word when the spindle stops instead
-                // of replacing the editable RPM with zero.
-                if (value > 0)
-                    SetCommandedSpindleRpm((int)Math.Round(value));
+                // FS: is already overridden, so recover the un-overridden S word
+                // by dividing the override out. Feeding the reported value straight
+                // back as the commanded RPM makes each restart compound the override
+                // (S1000 at 110% -> S1100 -> S1210 -> ...). Keep the last commanded
+                // S word when the spindle stops instead of replacing it with zero.
+                if (value > 0 && SpindleOvr > 0)
+                    SetCommandedSpindleRpm((int)Math.Round(value * 100d / SpindleOvr));
             }
         }
     }
 
     private int _commandedSpindleRpm = 1000;
-    /// <summary>Effective spindle speed shown in the header and RPM input.</summary>
+    /// <summary>Effective spindle speed shown in the header and RPM input (the
+    /// un-overridden commanded S word multiplied by the current speed override).</summary>
     public int SpindleRpm
     {
         get => (int)Math.Round(_commandedSpindleRpm * SpindleOvr / 100d);
@@ -131,8 +134,8 @@ public class CuttingViewModel : ViewModelBase
     private void SetCommandedSpindleRpm(int value) =>
         SetField(ref _commandedSpindleRpm, value, nameof(SpindleRpm));
 
-    /// <summary>Spindle is running (raw live speed above zero).</summary>
-    public bool IsSpindleOn => _rawSpeed > 0;
+    /// <summary>Spindle is running (live speed above zero).</summary>
+    public bool IsSpindleOn => _liveSpeed > 0;
 
     public DelegateCommand FeedResetCommand { get; }
     public DelegateCommand FeedCoarsePlusCommand { get; }

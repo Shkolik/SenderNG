@@ -96,6 +96,7 @@ public class MachineState
     public SpindleDirection SpindleState { get; set; } = SpindleDirection.Off;
 
     // Live values (grbl 1.1 / grblHAL status report FS: field).
+    // Speed is reported after the spindle speed override is applied.
     public double Feed { get; set; }
     public double Speed { get; set; }
 

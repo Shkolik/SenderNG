@@ -126,8 +126,9 @@ public class CuttingViewModelTests
         });
 
         Assert.Equal(630, vm.Feed);
-        Assert.Equal(10800, vm.Speed);
-        Assert.Equal(10800, vm.SpindleRpm);
+        // FS: reports the override-applied RPM (12000 S word at 90%).
+        Assert.Equal(12000, vm.Speed);
+        Assert.Equal(12000, vm.SpindleRpm);
         Assert.Equal(150, vm.FeedOvr);
         Assert.Equal(50, vm.RapidOvr);
         Assert.Equal(90, vm.SpindleOvr);
@@ -163,7 +164,7 @@ public class CuttingViewModelTests
     }
 
     [Fact]
-    public void Speed_and_spindle_input_include_speed_override()
+    public void Speed_and_spindle_input_follow_reported_override_without_reapplying_it()
     {
         var sent = new List<string>();
         var grbl = new RecordingGrbl(sent);
@@ -173,7 +174,9 @@ public class CuttingViewModelTests
         Assert.Equal(1000, vm.Speed);
         Assert.Equal(1000, vm.SpindleRpm);
 
-        grbl.Push(new MachineState(3) { Speed = 1000, SpindleOvr = 110 });
+        // Same S1000 at 110%: grbl reports the live 1100, the widget shows it
+        // as-is and keeps the un-overridden 1000 as its commanded baseline.
+        grbl.Push(new MachineState(3) { Speed = 1100, SpindleOvr = 110 });
         Assert.Equal(1100, vm.Speed);
         Assert.Equal(1100, vm.SpindleRpm);
 
@@ -187,6 +190,34 @@ public class CuttingViewModelTests
 
         vm.SpindleCwCommand.Execute(null);
         Assert.Equal(["M3 S1000"], sent);
+    }
+
+    [Fact]
+    public void Speed_override_does_not_compound_across_spindle_restarts()
+    {
+        var sent = new List<string>();
+        var grbl = new RecordingGrbl(sent);
+        var vm = new CuttingViewModel(grbl);
+
+        // Program runs S1000 with +10% override: controller reports live 1100.
+        grbl.Push(new MachineState(3) { Speed = 1100, SpindleOvr = 110 });
+        Assert.Equal(1100, vm.Speed);
+        Assert.Equal(1100, vm.SpindleRpm);
+
+        // Off, then start again: the command must use the original S1000, not 1100.
+        grbl.Push(new MachineState(3) { Speed = 0, SpindleOvr = 110 });
+        vm.SpindleCwCommand.Execute(null);
+        Assert.Equal(["M3 S1000"], sent);
+
+        // Controller applies the override to the restarted spindle and reports
+        // 1100 again; the baseline must not grow 1100 -> 1210.
+        grbl.Push(new MachineState(3) { Speed = 1100, SpindleOvr = 110 });
+        Assert.Equal(1100, vm.Speed);
+        Assert.Equal(1100, vm.SpindleRpm);
+
+        grbl.Push(new MachineState(3) { Speed = 0, SpindleOvr = 110 });
+        vm.SpindleCwCommand.Execute(null);
+        Assert.Equal(["M3 S1000", "M3 S1000"], sent);
     }
 }
 
@@ -218,6 +249,28 @@ public class DemoGrblServiceCuttingTests
         svc.SendRealtime(GrblRealtime.SpindleStopToggle);
         st = await svc.State.FirstAsync();
         Assert.Equal(12000, st.Speed);
+    }
+
+    [Fact]
+    public async Task Demo_reports_override_applied_speed_and_restarts_from_programmed_speed()
+    {
+        var svc = new DemoGrblService(new MachineProfile());
+        await svc.ConnectAsync("demo");
+
+        await svc.SendAsync("M3 S1000");
+        svc.SendRealtime(GrblRealtime.SpindleOvrCoarsePlus);
+        var st = await svc.State.FirstAsync();
+        Assert.Equal(110, st.SpindleOvr);
+        Assert.Equal(1100, st.Speed);
+
+        await svc.SendAsync("M5");
+        st = await svc.State.FirstAsync();
+        Assert.Equal(0, st.Speed);
+
+        // M3 without an S word restores the programmed S1000, reported at 1100.
+        await svc.SendAsync("M3");
+        st = await svc.State.FirstAsync();
+        Assert.Equal(1100, st.Speed);
     }
 }
 
