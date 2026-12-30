@@ -526,7 +526,7 @@
     "update.check.failed": "No updates found",
     "update.check.detail": "Current version: {0}.",
     "update.check.install": "Download and install",
-    "update.button.available": "Update available",
+    "update.button.available": "Update available!",
     "update.button.installing": "Downloading update…",
     "update.button.tooltip": "Install SenderNG {0}",
     "update.install.blocked": "Disconnect from the controller and finish any active job before installing the update.",

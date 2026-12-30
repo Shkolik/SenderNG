@@ -66,8 +66,8 @@ public class UpdateCheckFlowTests
         Assert.False(vm.LastUpdateCheck.HasDetail);
         Assert.Same(vm.LastUpdateCheck, Assert.Single(dialogs.ViewModels));
         Assert.Equal("Check for updates", Assert.Single(dialogs.Titles));
-        Assert.Equal((300d, 110d), Assert.Single(dialogs.PreferredSizes));
-        Assert.Equal((280d, 100d), Assert.Single(dialogs.MinSizes));
+        Assert.Null(Assert.Single(dialogs.PreferredSizes));
+        Assert.Null(Assert.Single(dialogs.MinSizes));
     }
 
     [Fact]

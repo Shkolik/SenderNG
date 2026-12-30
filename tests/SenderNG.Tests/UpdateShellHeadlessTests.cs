@@ -38,6 +38,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CNC.Core.Services;
@@ -86,7 +87,7 @@ public class UpdateShellHeadlessTests
             }
 
             var button = window.GetVisualDescendants().OfType<Button>()
-                .Single(b => Equals(b.Content, "Update available"));
+                .Single(b => Equals(b.Content, "Update available!"));
             var menu = window.GetVisualDescendants().OfType<Menu>().First();
             var buttonTop = button.TranslatePoint(new Point(0, 0), window)!.Value.Y;
             var buttonCenter = button.TranslatePoint(
@@ -99,6 +100,7 @@ public class UpdateShellHeadlessTests
             Assert.True(buttonTop < 40);
             Assert.True(buttonRight > window.Bounds.Width - 20);
             Assert.Same(vm.InstallAvailableUpdateCommand, button.Command);
+            Assert.Equal(FontWeight.SemiBold, button.FontWeight);
         }
         finally
         {
@@ -127,8 +129,7 @@ public class UpdateShellHeadlessTests
                 _ => installed = true);
             window = new Window
             {
-                Width = 300,
-                Height = 110,
+                SizeToContent = SizeToContent.WidthAndHeight,
                 Content = new SenderNG.Views.UpdateCheckView { DataContext = vm }
             };
             window.Show();
@@ -148,9 +149,10 @@ public class UpdateShellHeadlessTests
                 new Point(install.Bounds.Width, 0), window)!.Value.X;
             var installBottom = install.TranslatePoint(
                 new Point(0, install.Bounds.Height), window)!.Value.Y;
-            Assert.True(installRight <= 300, $"install button reached x={installRight}");
-            Assert.True(installBottom <= 110, $"install button reached y={installBottom}");
-            Assert.True(installBottom >= 95, $"install button should sit at the bottom, y={installBottom}");
+            Assert.True(installRight <= window.Bounds.Width - 11,
+                $"install button reached x={installRight} in width {window.Bounds.Width}");
+            var bottomMargin = window.Bounds.Height - installBottom;
+            Assert.InRange(bottomMargin, 11, 13);
             install.Command!.Execute(install.CommandParameter);
 
             Assert.True(installed);

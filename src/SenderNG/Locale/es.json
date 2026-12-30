@@ -526,7 +526,7 @@
     "update.check.failed": "No se encontraron actualizaciones",
     "update.check.detail": "Versión actual: {0}.",
     "update.check.install": "Descargar e instalar",
-    "update.button.available": "Actualización disponible",
+    "update.button.available": "¡Actualización disponible!",
     "update.button.installing": "Descargando actualización…",
     "update.button.tooltip": "Instalar SenderNG {0}",
     "update.install.blocked": "Desconéctese del controlador y finalice cualquier trabajo activo antes de instalar la actualización.",

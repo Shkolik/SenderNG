@@ -111,7 +111,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                         IsVisible="{Binding IsUpdateButtonVisible}"
                         ToolTip.Tip="{Binding UpdateButtonToolTip}"
                         HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"
-                        Height="28" MinHeight="28" CornerRadius="0" FontSize="11" Padding="12,0"
+                        Height="28" MinHeight="28" CornerRadius="0" FontSize="11" FontWeight="SemiBold" Padding="12,0"
                         Background="{DynamicResource Sender.Bg.Button}"
                         BorderBrush="{DynamicResource Sender.Border.Input}" BorderThickness="1" />
                 <Border Grid.Row="1" x:Name="ToolbarBand" BorderBrush="{DynamicResource Sender.Border}" BorderThickness="0,1,0,0" Padding="4,2" Background="{DynamicResource Sender.Bg.Chrome}" HorizontalAlignment="Stretch">

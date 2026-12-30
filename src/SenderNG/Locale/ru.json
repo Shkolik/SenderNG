@@ -616,7 +616,7 @@
     "update.check.failed": "Обновления не найдены",
     "update.check.detail": "Текущая версия: {0}.",
     "update.check.install": "Скачать и установить",
-    "update.button.available": "Доступно обновление",
+    "update.button.available": "Доступно обновление!",
     "update.button.installing": "Загрузка обновления…",
     "update.button.tooltip": "Установить SenderNG {0}",
     "update.install.blocked": "Отключитесь от контроллера и завершите активное задание перед установкой обновления.",

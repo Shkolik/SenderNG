@@ -526,7 +526,7 @@
     "update.check.failed": "Keine Updates gefunden",
     "update.check.detail": "Aktuelle Version: {0}.",
     "update.check.install": "Herunterladen und installieren",
-    "update.button.available": "Update verfügbar",
+    "update.button.available": "Update verfügbar!",
     "update.button.installing": "Update wird heruntergeladen…",
     "update.button.tooltip": "SenderNG {0} installieren",
     "update.install.blocked": "Trennen Sie die Verbindung zum Controller und beenden Sie aktive Aufträge, bevor Sie das Update installieren.",
